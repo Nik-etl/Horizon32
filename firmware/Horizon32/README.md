@@ -38,14 +38,14 @@ struct ontaining pitch roll yaw and a state field (Normal calibrating)
 
 sensor reading: < 1ms
 
-# Page class measurements
+## Page class measurements
 
 cpu draw time: 3.7ms
 8 pages drawn: \~0.9ms for one page
 bus transfer time: 30ms (About 7 seconds of overhead calculated 23ms)
 total loop: 34-35ms
 
-# Full buffer class measurements
+## Full buffer class measurements
 
 drawing to buffer: 1.4ms
 Total loop: 33ms-34ms
@@ -58,4 +58,30 @@ full transmission (128x64 pixels): 30ms
 For only updating measurement displays: 22ms
 updating acc values: 9.6ms
 updating gyro values: 9.5ms
+
+## LCD measurements 
+
+
+**Test Setup:** ESP32-S3 (`opi_opi`, ~8 MB Octal PSRAM), 240×240 ST7789 (PIM476, 16-bit RGB565 = 115.2 KB/frame), `LovyanGFX` on `SPI2` with DMA.
+
+### Full-Frame Draw + SPI Push (50-frame avg)
+
+| SPI Clock | Buffer Memory | Frame Time | Throughput |
+| :--- | :--- | ---: | ---: |
+| 20 MHz | Internal SRAM | 46.42 ms | 21.5 FPS |
+| 40 MHz | Internal SRAM | 23.38 ms | 42.8 FPS |
+| 80 MHz *(overclock)* | Internal SRAM | 11.86 ms | 84.3 FPS |
+| 40 MHz | Octal PSRAM | 28.82 ms | 34.7 FPS |
+| 80 MHz *(overclock)* | Octal PSRAM | 17.22 ms | 58.1 FPS |
+
+### RAM-Only Sprite Rendering (200-frame avg, no SPI)
+
+| Buffer Memory | Raw Fill | Simulated Horizon |
+| :--- | ---: | ---: |
+| Internal SRAM | 0.23 ms (4,359 FPS) | 1.26 ms (794 FPS) |
+| Octal PSRAM | 3.31 ms (302 FPS) | 5.93 ms (169 FPS) |
+
+### Key Takeaways
+* **Bottleneck:** At the maximum in-spec SPI clock (**40 MHz**), the ~23 ms SPI wire transfer is the limiting factor—not CPU rendering.
+* **Memory Strategy:** Drawing the horizon into Octal PSRAM takes ~5.93 ms, well within a 25+ Hz target. Using two 240×240 sprites in PSRAM (230.4 KB total) with `pushSpriteDMA()` overlaps rendering with the 23 ms SPI transfer while preserving internal SRAM for FreeRTOS tasks.
 
