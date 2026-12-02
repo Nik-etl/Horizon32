@@ -116,6 +116,10 @@ void setup() {
     xTaskCreatePinnedToCore(buttonTask,  "Button",  2048, NULL, 2, NULL, 1); 
     xTaskCreatePinnedToCore(displayTask, "Display", 4096, NULL, 1, NULL, 1); 
   }
+  Serial.printf("Free Internal SRAM: %u KB\n", ESP.getFreeHeap() / 1024);
+  Serial.printf("Largest Contiguous SRAM Block: %u KB\n",
+              heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024);
+  Serial.printf("Free PSRAM: %u KB\n", ESP.getFreePsram() / 1024);
 }
 
   void loop() {
