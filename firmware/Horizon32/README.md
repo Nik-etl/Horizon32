@@ -62,9 +62,9 @@ updating gyro values: 9.5ms
 ## LCD measurements 
 
 
-**Test Setup:** ESP32-S3 (`opi_opi`, ~8 MB Octal PSRAM), 240×240 ST7789 (PIM476, 16-bit RGB565 = 115.2 KB/frame), `LovyanGFX` on `SPI2` with DMA.
+**Test Setup:** ESP32-S3 (`opi_opi`, ~8 MB Octal PSRAM), 240×240 ST7789 (PIM476, 16-bit RGB565 = 115.2 KB/frame) on `SPI2`.
 
-### Full-Frame Draw + SPI Push (50-frame avg)
+### 1. Sequential Draw + Push (`LovyanGFX`, 50-frame avg)
 
 | SPI Clock | Buffer Memory | Frame Time | Throughput |
 | :--- | :--- | ---: | ---: |
@@ -74,14 +74,33 @@ updating gyro values: 9.5ms
 | 40 MHz | Octal PSRAM | 28.82 ms | 34.7 FPS |
 | 80 MHz *(overclock)* | Octal PSRAM | 17.22 ms | 58.1 FPS |
 
-### RAM-Only Sprite Rendering (200-frame avg, no SPI)
+### 2. RAM-Only Sprite Rendering (`LGFX_Sprite`, 200-frame avg, no SPI)
 
 | Buffer Memory | Raw Fill | Simulated Horizon |
 | :--- | ---: | ---: |
 | Internal SRAM | 0.23 ms (4,359 FPS) | 1.26 ms (794 FPS) |
 | Octal PSRAM | 3.31 ms (302 FPS) | 5.93 ms (169 FPS) |
 
-### Key Takeaways
-* **Bottleneck:** At the maximum in-spec SPI clock (**40 MHz**), the ~23 ms SPI wire transfer is the limiting factor—not CPU rendering.
-* **Memory Strategy:** Drawing the horizon into Octal PSRAM takes ~5.93 ms, well within a 25+ Hz target. Using two 240×240 sprites in PSRAM (230.4 KB total) with `pushSpriteDMA()` overlaps rendering with the 23 ms SPI transfer while preserving internal SRAM for FreeRTOS tasks.
+### 3. Pure DMA Transmit (`LovyanGFX` `pushImageDMA`, 50-frame avg, no drawing)
 
+| SPI Clock | Buffer Memory | CPU Kickoff | Total DMA | Throughput |
+| :--- | :--- | ---: | ---: | ---: |
+| 20 MHz | Internal SRAM | 32.98 ms | 46.09 ms | 21.7 FPS |
+| 40 MHz | Internal SRAM | 16.49 ms | 23.05 ms | 43.4 FPS |
+| 80 MHz *(overclock)* | Internal SRAM | 8.25 ms | 11.53 ms | 86.7 FPS |
+| 20 MHz | Octal PSRAM | 48.78 ms | 48.80 ms | 20.5 FPS |
+| 40 MHz | Octal PSRAM | 25.70 ms | 25.71 ms | 38.9 FPS |
+| 80 MHz *(overclock)* | Octal PSRAM | 14.06 ms | 14.07 ms | 71.1 FPS |
+
+### 4. Hybrid Double-Buffered Async DMA (40 MHz SPI, 100-frame avg)
+*Off-screen `LGFX_Sprite` rendering + native ESP-IDF `spi_device_queue_trans()` (4 × 60-row strips to stay under the ESP32-S3's 32 KB hardware SPI DMA limit).*
+
+| Configuration | CPU Draw | Wait DMA (Idle) | Queue / Flush | Total Frame Time | Throughput |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| **2× Internal SRAM** | 1.32 ms | 21.78 ms | 0.06 ms | **23.39 ms** | **42.7 FPS** |
+| **2× Octal PSRAM** | 6.34 ms | 15.21 ms | 2.35 ms | **24.12 ms** | **41.5 FPS** |
+
+### Key Takeaways
+- **Wire Bottleneck:** At the maximum in-spec SPI clock (**40 MHz**), the physical wire transfer for 115.2 KB is **23.04 ms** (~43.4 FPS ceiling).
+- **Library DMA Behavior:** `LovyanGFX`'s `pushImageDMA()` routes PSRAM through internal bounce buffers, blocking the CPU for `25.70 ms` and preventing double-buffered overlap.
+- **Final Architecture (`2× Octal PSRAM` Hybrid):** Using `LGFX_Sprite` purely as an off-screen canvas with native ESP-IDF `spi_device_queue_trans()` hides the entire `6.34 ms` PSRAM render time behind the SPI transfer. This delivers **41.5 FPS** (within 0.73 ms of SRAM speed), yields **~15.2 ms** of 0%-CPU semaphore sleep per frame for the 100 Hz IMU task, and keeps **230.4 KB** of internal SRAM completely free.
