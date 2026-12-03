@@ -295,7 +295,7 @@ void draw_to_ram(const AttitudeData& attitude) {
   sprite.fillRect(117, 117, 7, 7, TFT_BLACK);
   sprite.fillRect(118, 118, 5, 5, AMBER_COLOR);
 }
-
+ 
 void draw_to_ram(const AttitudeData& attitude) {
   if (attitude.isCalibrating) {
     sprite.fillSprite(TFT_BLACK);
