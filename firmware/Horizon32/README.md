@@ -1,51 +1,88 @@
 ## TODO
 
-* use multicore for stall alarm or sensor processing and other for display. 
+- [x] LCD bring up
+- [x] Benchmark draw function, sensor math, etc.
+- [x] PSRAM vs static ram
+- [x] Clean codebase (modular headers/sources)
+- [x] Graphics (sky/earth horizon, bank arc, heading ticks)
+- [x] Infinite ladder (clipped scrolling pitch ladder + recovery chevrons)
+- [ ] Sleep mode (replaced with physical power switch for 0 uA off draw)
+- [ ] Stall warning (visual alert when pitch exceeds critical angle; optional multicore for stall alarm / sensor processing and other core for display)
+- [ ] 3D model
 
 # Task planning
 
-**Sensor Task** higher priority
-- Read MPU, Calculation, write to global variable
-- deadline 20ms (50Hz satisfies nyquist theorem LPF = 21Hz, but 100Hz could be more optimal for calculations)
-- If calibration state, collect N samples and average biases then "calibration"
-- Attitude filter to git pitch, roll, and yaw (Simulated no magnometer)
-- Could be closer to 100 Hz to make up for errors that could be caused from the sensor fusion
-- detects failed sensor readings
-**Button Task** medium
-- ISR for button calls this task when hold is over 1 second shorter presses ignored
-- sends command queue to sensor task
-**Display Task** lower than sensor
-- Read variables, calculate graphic, update OLED
-- deadline <100ms(10Hz) (20Hz optimal for crisp responsive graphics)
-- updateDisplayArea to split full display update into chunks and then pass mutex to let sensor run \~10ms
-- evaluates stall threshold if stall warning light up LED
+**Sensor Task** higher priority (Priority 3)
+- Read raw MPU-6050 accel/gyro over 400 kHz I2C (`< 1 ms`) and align axes to aerospace frame
+- Deadline 10 ms (100 Hz satisfies Nyquist theorem for 21 Hz LPF and reduces sensor fusion integration error)
+- Sends `RawImuData` to `rawSensorQueue`
 
-# Mutex
+**Calculate Task** higher priority (Priority 3, event-driven)
+- Blocks on `rawSensorQueue` (`0%` CPU while waiting) and runs immediately after Sensor Task
+- If calibration state, collects 100 samples (1.0 s) and averages biases then zeros level pose (runs automatically on boot and on button command)
+- 3D quaternion attitude filter to get coupled pitch, roll, and yaw (simulated yaw without magnetometer, using stationary deadband to stop desk drift)
+- Writes `AttitudeData` to `sensorMailbox`
 
-Mutex corresponds with the I2C bus. The display task will grab the mutex write a part with updateDisplayArea() (10ms).
+**Command Task** medium priority (Priority 2)
+- ISR for button wakes this task via `buttonSemaphore` when hold is over 1 second (shorter presses ignored)
+- Sends `CMD_CALIBRATE` via `commandQueue` to Calculate Task
 
-# Queue
+**Display Task** lower than sensor (Priority 1)
+- Reads latest attitude from `sensorMailbox`, draws PFD to internal SRAM (`1.48 ms`), and pushes via 4-strip SPI DMA (`34.7 ms`, `0%` CPU wait)
+- Deadline < 100 ms (10 Hz); runs at **27.6 FPS** (~36 ms total cycle) for crisp, flicker-free graphics
+- Will evaluate stall threshold for visual stall warning
 
-Sensor task can send calculated pitch yaw roll data to the display task via queue to prevent a race condition
+# Mutex & Semaphores
+
+- **No I2C Mutex needed:** Early OLED prototype shared the I2C bus with the MPU-6050, requiring a mutex during `updateDisplayArea()`. Moving the ST7789 LCD to **SPI2** separated the IMU and display onto independent buses.
+- **`buttonSemaphore`:** Binary semaphore given by `buttonISR` to wake Command Task on pin edge change.
+- **`dmaDoneSemaphore`:** Binary semaphore given by SPI post-transfer ISR after the 4th DMA strip finishes so Display Task sleeps during transfer.
+
+# Queues
+
+- **`rawSensorQueue`:** Passes raw IMU readings from Sensor Task to Calculate Task.
+- **`attitudeMailbox`:** Depth-1 overwrite queue sending calculated pitch, roll, yaw, and quaternion data from Calculate Task to Display Task without race conditions.
+- **`commandQueue`:** Sends calibration commands from Command Task to Calculate Task.
 
 # Attitudes
 
-struct ontaining pitch roll yaw and a state field (Normal calibrating)
+- **`RawImuData`:** Struct containing raw `ax, ay, az` and `gx, gy, gz`.
+- **`AttitudeData`:** Struct containing `pitch`, `roll`, `yaw`, `q[4]` quaternion, `mathTimeUs`, and state field (`isCalibrating`: Normal / Calibrating).
 
+# Modular Codebase
 
+Hardware-specific drivers are separated from pure C++ math and rendering for future STM32 portability:
+- **`Config.h`:** Pin assignments, SPI/I2C frequencies, and DMA chunk constants
+- **`AttitudeTypes.h`:** Shared structs (`RawImuData`, `AttitudeData`, `SystemCommand`)
+- **`AttitudeMath.h` / `.cpp`:** Portable 3D quaternion filter, deadband, and calibration logic
+- **`DisplayDriver.h` / `.cpp`:** ESP32-S3 SPI2 4-strip GDMA engine, ISR sync, ST7789 VCOM/porch init, and PWM backlight
+- **`PfdRenderer.h` / `.cpp`:** Horizon, clipped infinite pitch ladder, heading ticks, bank scale, and aircraft symbol
+- **`main.cpp`:** FreeRTOS queues, tasks, and 1-second Serial benchmark telemetry
 
 # **Measurements**
 
+## Final End-to-End 4-Task FreeRTOS Benchmark (26.67 MHz SPI2)
+
+- **Display Frame Rate:** `27.6 FPS`
+- **3D Quaternion Math:** `18 us` (at 100 Hz)
+- **SRAM Frame Render:** `1480 us` (`1.48 ms`)
+- **SPI DMA Transfer:** `34.7 ms` (`0%` CPU wait)
+- **Total CPU Active:** `4.26%`
+
+---
+
+## Early OLED Measurements (128×64 I2C)
+
 sensor reading: < 1ms
 
-## Page class measurements
+### Page class measurements
 
 cpu draw time: 3.7ms
-8 pages drawn: \~0.9ms for one page
+8 pages drawn: ~0.9ms for one page
 bus transfer time: 30ms (About 7 seconds of overhead calculated 23ms)
 total loop: 34-35ms
 
-## Full buffer class measurements
+### Full buffer class measurements
 
 drawing to buffer: 1.4ms
 Total loop: 33ms-34ms
@@ -59,8 +96,9 @@ For only updating measurement displays: 22ms
 updating acc values: 9.6ms
 updating gyro values: 9.5ms
 
-## LCD measurements 
+---
 
+## LCD measurements
 
 **Test Setup:** ESP32-S3 (`opi_opi`, ~8 MB Octal PSRAM), 240×240 ST7789 (PIM476, 16-bit RGB565 = 115.2 KB/frame) on `SPI2`.
 
@@ -107,11 +145,10 @@ updating gyro values: 9.5ms
 | `LovyanGFX` (`1× SRAM`) | 115.2 KB SRAM | ~17.8–24.3 ms | 53–73% | Easiest API, but CPU copies bounce buffers & polls `waitDMA()` |
 | Hybrid IDF (`2× PSRAM`) | 230.4 KB PSRAM | 8.69 ms (draw + queue) | 26.1% | Saves SRAM, but pays cache-flush + Octal DDR bus power |
 | Hybrid IDF (`2× SRAM`) | 230.4 KB SRAM | 1.38 ms (draw + queue)| 4.1% | Max speed (`42.7 FPS`), but uses 2× scarce internal SRAM |
-| **Hybrid IDF (`1× SRAM`)** *(derived)* | **115.2 KB SRAM** | **1.38 ms** | **4.1%** | **Best balance:** `41.0 FPS` max (`24.42 ms`), low power, STM32-ready |
+| **Hybrid IDF (`1× SRAM`)** *(selected)* | **115.2 KB SRAM** | **1.38 ms** | **4.1%** | **Best balance:** `41.0 FPS` max (`24.42 ms`), low power, STM32-ready |
 
 ### Key Takeaways
-- **Bottleneck:** At the maximum in-spec SPI clock (**40 MHz**), the **23.04 ms** SPI wire transfer (~43.4 FPS ceiling) is the hard limit—not CPU rendering.
+- **Bottleneck:** At the maximum in-spec SPI clock (**40 MHz**), the **23.04 ms** SPI wire transfer (~43.4 FPS ceiling) is the hard limit.
 - **Why Hybrid DMA:** `LovyanGFX`'s `pushImageDMA()` blocks the CPU for `16.49–25.70 ms` copying slices into bounce buffers. Using `LGFX_Sprite` purely for off-screen rendering with native ESP-IDF `spi_device_queue_trans()` (4 × 60-row strips = 28.8 KB each to stay under the ESP32-S3's 32 KB DMA limit) drops queue overhead to **0.06 ms** and puts the CPU into `waiti` sleep during transfer.
-- **Final Architecture (`1× Internal SRAM`):** Because SRAM draws in **1.32 ms** with zero cache-flush penalty, a single 115.2 KB internal SRAM buffer reaches **~41.0 FPS** (`24.42 ms`) without needing a second buffer, cutting CPU active duty to **4.1%** at a 30 FPS cap, avoiding external PSRAM bus power, and keeping memory usage realistic for a future STM32 port.
-
-- **Current Architecture:** using 26.67MHz SPI clock frequency to account for noise generated by weak jumper wires at 40MHz. SPI to screen ~ 34.6ms + 1.3ms draw --> 27.8FPS (Smooth). Soldered wires should be able to handle 40MHz. 
+- **Final Architecture (`1× Internal SRAM`):** Because SRAM draws in **1.48 ms** with zero cache-flush penalty, a single 115.2 KB internal SRAM buffer reaches **~41.0 FPS** (`24.42 ms` at 40 MHz) without needing a second buffer, cutting CPU active duty to **4.26%**, avoiding external PSRAM bus power, and keeping memory usage realistic for a future STM32 port.
+- **Current Architecture:** Using **26.67 MHz** SPI clock frequency to account for noise generated by weak jumper wires at 40 MHz (`34.7 ms` DMA + `1.48 ms` draw -> **27.6 FPS**, smooth and flicker-free). Soldered wires and/or a PCB should handle 40 MHz cleanly.
