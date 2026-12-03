@@ -371,8 +371,8 @@ void sensorTask(void *pvParameters) {
                              a.acceleration.z * a.acceleration.z)) - pitch_bias;
 
     // Gyroscope (integration, time slice/dt = 0.01s)
-    gyro_roll = gyro_roll + (g.gyro.x * dt);
-    gyro_pitch = gyro_pitch + (g.gyro.y * dt);
+    gyro_roll  = gyro_roll  + ((g.gyro.x - gyro_x_bias) * dt);
+    gyro_pitch = gyro_pitch + ((g.gyro.y - gyro_y_bias) * dt);
 
     // Gyro makes up 98% of new angle 
     gyro_roll = (alpha * gyro_roll) + ((1.0 - alpha) * accel_roll);
