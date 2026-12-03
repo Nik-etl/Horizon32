@@ -325,6 +325,39 @@ void draw_to_ram(const AttitudeData& attitude) {
   sprite.fillTriangle(x0, y0, x2, y2, x3, y3, EARTH_COLOR);
   sprite.drawLine(x0, y0, x1, y1, TFT_WHITE);
 
+  // 2.2 Horizon Heading Ticks (zero extra trig — reuses hx, hy, ux, uy, vx, vy)
+  constexpr float PX_PER_DEG = 3.2f;
+  float yawDeg = attitude.yaw * 57.29578f;
+  int centerHdg = ((int)roundf(yawDeg / 10.0f)) * 10;
+
+  sprite.setTextSize(1);
+  sprite.setTextColor(TFT_WHITE);
+
+  for (int deg = centerHdg - 40; deg <= centerHdg + 40; deg += 10) {
+    float offsetPx = ((float)deg - yawDeg) * PX_PER_DEG; // Slides left when turning right
+    float tx = hx + ux * offsetPx;
+    float ty = hy + uy * offsetPx;
+
+    int wrappedDeg = ((deg % 360) + 360) % 360;
+    bool isCardinal = (wrappedDeg % 90 == 0);
+    float tickLen = isCardinal ? 7.0f : ((wrappedDeg % 30 == 0) ? 5.0f : 3.0f);
+
+    // Draw tick upward into the sky (-vx, -vy) from the horizon line
+    sprite.drawLine((int)tx, (int)ty,
+                    (int)(tx - vx * tickLen), (int)(ty - vy * tickLen), TFT_WHITE);
+
+    if (isCardinal) {
+      const char* dir = (wrappedDeg == 0) ? "N" : (wrappedDeg == 90) ? "E" :
+                        (wrappedDeg == 180) ? "S" : "W";
+      int lx = (int)(tx - vx * (tickLen + 7.0f)) - 2;
+      int ly = (int)(ty - vy * (tickLen + 7.0f)) - 3;
+      if (lx >= 4 && lx <= 230 && ly >= 22 && ly <= 228) {
+        sprite.setCursor(lx, ly);
+        sprite.print(dir);
+      }
+    }
+  }
+
   drawPitchLadder(attitude);
 
   // 3. Top Bank Angle Scale (Fixed ticks at 0, 10, 20, 30, 45, 60 deg)
