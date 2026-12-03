@@ -100,7 +100,15 @@ updating gyro values: 9.5ms
 | **2× Internal SRAM** | 1.32 ms | 21.78 ms | 0.06 ms | **23.39 ms** | **42.7 FPS** |
 | **2× Octal PSRAM** | 6.34 ms | 15.21 ms | 2.35 ms | **24.12 ms** | **41.5 FPS** |
 
-### Key Takeaways
+### 5. Architecture & Power Tradeoffs (at 40 MHz SPI, 30 FPS / 33.3 ms Cap)
+
+| Driver & Buffer | RAM Footprint | CPU Active / Frame | CPU Duty Cycle | Primary Tradeoff |
+| :--- | :--- | ---: | ---: | :--- |
+| `LovyanGFX` (`1× SRAM`) | 115.2 KB SRAM | ~17.8–24.3 ms | 53–73% | Easiest API, but CPU copies bounce buffers & polls `waitDMA()` |
+| Hybrid IDF (`2× PSRAM`) | 230.4 KB PSRAM | 8.69 ms | 26.1% | Saves SRAM, but pays cache-flush + Octal DDR bus power |
+| Hybrid IDF (`2× SRAM`) | 230.4 KB SRAM | 1.38 ms | 4.1% | Max speed (`42.7 FPS`), but uses 2× scarce internal SRAM |
+| **Hybrid IDF (`1× SRAM`)** *(derived)* | **115.2 KB SRAM** | **1.38 ms** | **4.1%** | **Best balance:** `41.0 FPS` max (`24.42 ms`), low power, STM32-ready |
+
 ### Key Takeaways
 - **Bottleneck:** At the maximum in-spec SPI clock (**40 MHz**), the **23.04 ms** SPI wire transfer (~43.4 FPS ceiling) is the hard limit—not CPU rendering.
 - **Why Hybrid DMA:** `LovyanGFX`'s `pushImageDMA()` blocks the CPU for `16.49–25.70 ms` copying slices into bounce buffers. Using `LGFX_Sprite` purely for off-screen rendering with native ESP-IDF `spi_device_queue_trans()` (4 × 60-row strips = 28.8 KB each to stay under the ESP32-S3's 32 KB DMA limit) drops queue overhead to **0.06 ms** and puts the CPU into `waiti` sleep during transfer.
