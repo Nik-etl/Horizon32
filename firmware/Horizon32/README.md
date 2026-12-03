@@ -105,8 +105,8 @@ updating gyro values: 9.5ms
 | Driver & Buffer | RAM Footprint | CPU Active / Frame | CPU Duty Cycle | Primary Tradeoff |
 | :--- | :--- | ---: | ---: | :--- |
 | `LovyanGFX` (`1× SRAM`) | 115.2 KB SRAM | ~17.8–24.3 ms | 53–73% | Easiest API, but CPU copies bounce buffers & polls `waitDMA()` |
-| Hybrid IDF (`2× PSRAM`) | 230.4 KB PSRAM | 8.69 ms | 26.1% | Saves SRAM, but pays cache-flush + Octal DDR bus power |
-| Hybrid IDF (`2× SRAM`) | 230.4 KB SRAM | 1.38 ms | 4.1% | Max speed (`42.7 FPS`), but uses 2× scarce internal SRAM |
+| Hybrid IDF (`2× PSRAM`) | 230.4 KB PSRAM | 8.69 ms (draw + queue) | 26.1% | Saves SRAM, but pays cache-flush + Octal DDR bus power |
+| Hybrid IDF (`2× SRAM`) | 230.4 KB SRAM | 1.38 ms (draw + queue)| 4.1% | Max speed (`42.7 FPS`), but uses 2× scarce internal SRAM |
 | **Hybrid IDF (`1× SRAM`)** *(derived)* | **115.2 KB SRAM** | **1.38 ms** | **4.1%** | **Best balance:** `41.0 FPS` max (`24.42 ms`), low power, STM32-ready |
 
 ### Key Takeaways
