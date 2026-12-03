@@ -52,12 +52,20 @@ bool AttitudeEstimator::update(const RawImuData& raw, float dt, AttitudeData& ou
     return false;
   }
 
-  // Bias-corrected angular rates (rad/s)
+// Bias-corrected angular rates (rad/s)
   float gx = raw.gx - gyroXBias_;
   float gy = raw.gy - gyroYBias_;
   float gz = raw.gz - gyroZBias_;
 
-  // Gravity feedback (cross product between measured accel and estimated down vector)
+  // Clamp stationary yaw noise without shifting gyroZBias_
+  constexpr float GYRO_DEADBAND = 0.015f; // ~0.86 deg/s
+  if (fabsf(gx) < GYRO_DEADBAND &&
+      fabsf(gy) < GYRO_DEADBAND &&
+      fabsf(gz) < GYRO_DEADBAND) {
+    gz = 0.0f;
+  }
+
+  // Gravity feedback (pitch & roll only — never inject accel offset into yaw)
   float ax = raw.ax, ay = raw.ay, az = raw.az;
   float normA = sqrtf(ax * ax + ay * ay + az * az);
   if (normA > 0.1f) {
@@ -72,7 +80,6 @@ bool AttitudeEstimator::update(const RawImuData& raw, float dt, AttitudeData& ou
 
     gx += KP_GAIN_ * (ay * vz - az * vy);
     gy += KP_GAIN_ * (az * vx - ax * vz);
-    gz += KP_GAIN_ * (ax * vy - ay * vx);
   }
 
   // Integrate 3D quaternion rate
