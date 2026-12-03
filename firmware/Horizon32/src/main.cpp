@@ -142,7 +142,7 @@ void initLCD() {
   buscfg.max_transfer_sz = 32768;
 
   spi_device_interface_config_t devcfg = {};
-  devcfg.clock_speed_hz = 26 * 1000 * 1000;
+  devcfg.clock_speed_hz = 26.67 * 1000 * 1000;
   devcfg.mode           = 0;
   devcfg.spics_io_num   = LCD_CS_PIN;
   devcfg.queue_size     = 4; // 4 x 60-row strips per frame
@@ -152,13 +152,26 @@ void initLCD() {
   ESP_ERROR_CHECK(spi_bus_initialize(SPI2_HOST, &buscfg, SPI_DMA_CH_AUTO));
   ESP_ERROR_CHECK(spi_bus_add_device(SPI2_HOST, &devcfg, &spi));
 
-  // 3. ST7789 Init Sequence
+// 3. ST7789 Init Sequence (includes VCOM/porch registers to prevent IPS shimmer)
   sendCmd(0x01); delay(150); // Software Reset
   sendCmd(0x11); delay(120); // Sleep Out
-  sendCmd(0x3A); uint8_t colmod = 0x55; sendData(&colmod, 1); // RGB565
-  sendCmd(0x36); uint8_t madctl = 0x00; sendData(&madctl, 1); // Orientation
+
+  sendCmd(0x3A); uint8_t colmod = 0x55; sendData(&colmod, 1); // 16-bit RGB565
+  sendCmd(0x36); uint8_t madctl = 0x00; sendData(&madctl, 1); // Normal orientation
+
+  uint8_t porch[] = { 0x0C, 0x0C, 0x00, 0x33, 0x33 };
+  sendCmd(0xB2); sendData(porch, 5);                          // Porch control
+  sendCmd(0xB7); uint8_t gctrl = 0x35; sendData(&gctrl, 1);   // Gate control
+  sendCmd(0xBB); uint8_t vcoms = 0x19; sendData(&vcoms, 1);   // VCOM voltage (fixes flicker)
+  sendCmd(0xC0); uint8_t lcm   = 0x2C; sendData(&lcm, 1);     // LCM control
+  sendCmd(0xC2); uint8_t vdv   = 0x01; sendData(&vdv, 1);     // VDV/VRH enable
+  sendCmd(0xC3); uint8_t vrhs  = 0x12; sendData(&vrhs, 1);    // VRH set
+  sendCmd(0xC4); uint8_t vdvs  = 0x20; sendData(&vdvs, 1);    // VDV set
+  sendCmd(0xC6); uint8_t fr    = 0x0F; sendData(&fr, 1);      // 60 Hz normal refresh
+  uint8_t pwr[] = { 0xA4, 0xA1 };
+  sendCmd(0xD0); sendData(pwr, 2);                            // Power control 1
+
   sendCmd(0x21); // Inversion ON (IPS panel)
-  sendCmd(0xC6); uint8_t fr = 0x1E; sendData(&fr, 1); // ~39 Hz panel refresh (reduces tearing flicker)
 
   uint8_t win[] = { 0x00, 0x00, 0x00, 239 };
   sendCmd(0x2A); sendData(win, 4);
@@ -335,7 +348,7 @@ void sensorTask(void *pvParameters) {
         float sum_gx    = 0.0f, sum_gy   = 0.0f;
         constexpr int num_samples = 100;
         currentAttitude.isCalibrating = true;
-        
+
         xQueueOverwrite(sensorMailbox, &currentAttitude); 
         for (int i = 0; i < num_samples; i++) {
           mpu.getEvent(&a, &g, &temp);
