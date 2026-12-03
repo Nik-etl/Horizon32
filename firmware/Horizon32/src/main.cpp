@@ -54,15 +54,24 @@ constexpr unsigned long I2C_FREQUENCY = 400000; //400KHz (Fast mode)
 
 // --- FreeRTOS Handles ---
 QueueHandle_t sensorMailbox;
+QueueHandle_t rawSensorQueue;
 QueueHandle_t commandQueue;
 SemaphoreHandle_t buttonSemaphore; 
 SemaphoreHandle_t dmaDoneSemaphore;
 
 // --- Data Structures ---
 struct AttitudeData {
-  float pitch; //  rads (for now)
-  float roll;  //  rads (for now)
-  bool isCalibrating; //could use enum SystemState 
+  float pitch;         // rads
+  float roll;          // rads
+  float yaw;           // rads (relative heading; slowly drifts without magnetometer)
+  float q[4];          // Calibrated 3D orientation quaternion [w, x, y, z]
+  uint32_t mathTimeUs; // Benchmark: filter execution time in microseconds
+  bool isCalibrating;
+};
+
+struct RawImuData {
+  float ax, ay, az; // m/s^2
+  float gx, gy, gz; // rad/s
 };
 
 enum SystemCommand { CMD_NONE, CMD_CALIBRATE };
@@ -71,6 +80,7 @@ bool firstFrame = true; // send full buffer flag
 
 // --- Task Prototypes ---
 void sensorTask(void *pvParameters);
+void calculateTask(void *pvParameters);
 void displayTask(void *pvParameters);
 void buttonTask(void *pvParameters);
 
@@ -278,6 +288,7 @@ void setup() {
   delay(300);
 
   // 1. Initialize RTOS Primitives before any hardware interrupts
+  rawSensorQueue   = xQueueCreate(4, sizeof(RawImuData));
   sensorMailbox    = xQueueCreate(1, sizeof(AttitudeData));
   commandQueue     = xQueueCreate(5, sizeof(SystemCommand));
   buttonSemaphore  = xSemaphoreCreateBinary();
@@ -303,10 +314,11 @@ void setup() {
   attachInterrupt(digitalPinToInterrupt(BUTTON_PIN), buttonISR, CHANGE);
 
   // 5. Launch Tasks (verify all primitives succeeded)
-  if (sensorMailbox && commandQueue && buttonSemaphore && dmaDoneSemaphore) {
-    xTaskCreatePinnedToCore(sensorTask,  "Sensor",  4096, NULL, 3, NULL, 1);
-    xTaskCreatePinnedToCore(buttonTask,  "Button",  2048, NULL, 2, NULL, 1);
-    xTaskCreatePinnedToCore(displayTask, "Display", 4096, NULL, 1, NULL, 1);
+  if (rawSensorQueue && sensorMailbox && commandQueue && buttonSemaphore && dmaDoneSemaphore) {
+    xTaskCreatePinnedToCore(sensorTask,    "Sensor",    3072, NULL, 3, NULL, 1);
+    xTaskCreatePinnedToCore(calculateTask, "Calculate", 4096, NULL, 3, NULL, 1);
+    xTaskCreatePinnedToCore(buttonTask,    "Button",    2048, NULL, 2, NULL, 1);
+    xTaskCreatePinnedToCore(displayTask,   "Display",   4096, NULL, 1, NULL, 1);
   }
 
   Serial.printf("Free Internal SRAM: %u KB\n", ESP.getFreeHeap() / 1024);
@@ -323,84 +335,161 @@ void setup() {
 //-----------------------------
 
 void sensorTask(void *pvParameters) {
-  AttitudeData currentAttitude; 
-  currentAttitude.isCalibrating = false;
-
-  // --- Filter & Calibration Variables ---
-  float gyro_pitch  = 0.0f;
-  float gyro_roll   = 0.0f;
-  float pitch_bias  = 0.0f;
-  float roll_bias   = 0.0f;
-  float gyro_x_bias = 0.0f;
-  float gyro_y_bias = 0.0f;
-  constexpr float dt    = 0.01f;
-  constexpr float alpha = 0.98f;
-
-  sensors_event_t a, g, temp; 
-  SystemCommand cmd;
-
-  TickType_t xLastWakeTime = xTaskGetTickCount(); 
+  sensors_event_t a, g, temp;
+  RawImuData raw;
+  TickType_t xLastWakeTime = xTaskGetTickCount();
 
   for (;;) {
-    if (xQueueReceive(commandQueue, &cmd, 0) == pdTRUE) {
-      if (cmd == CMD_CALIBRATE){
-        float sum_pitch = 0.0f, sum_roll = 0.0f;
-        float sum_gx    = 0.0f, sum_gy   = 0.0f;
-        constexpr int num_samples = 100;
-        currentAttitude.isCalibrating = true;
-
-        xQueueOverwrite(sensorMailbox, &currentAttitude); 
-        for (int i = 0; i < num_samples; i++) {
-          mpu.getEvent(&a, &g, &temp);
-
-          sum_roll  += atan2f(a.acceleration.y, a.acceleration.z);
-          sum_pitch += atan2f(-a.acceleration.x,
-                              sqrtf(a.acceleration.y * a.acceleration.y +
-                                    a.acceleration.z * a.acceleration.z));
-          sum_gx += g.gyro.x;
-          sum_gy += g.gyro.y;
-
-          vTaskDelay(pdMS_TO_TICKS(10));
-        }
-
-        pitch_bias  = sum_pitch / num_samples;
-        roll_bias   = sum_roll  / num_samples;
-        gyro_x_bias = sum_gx    / num_samples;
-        gyro_y_bias = sum_gy    / num_samples;
-
-        gyro_pitch = 0.0f;
-        gyro_roll  = 0.0f;
-
-        currentAttitude.isCalibrating = false;
-        xLastWakeTime = xTaskGetTickCount(); // Prevent post-calibration catch-up burst
-      }
-    }
-
-    // 1. Read the raw data
     mpu.getEvent(&a, &g, &temp);
 
-    // 2. THE ATTITUDE FILTER (Physics Math)
+    raw.ax = a.acceleration.x;
+    raw.ay = a.acceleration.y;
+    raw.az = a.acceleration.z;
+    raw.gx = g.gyro.x;
+    raw.gy = g.gyro.y;
+    raw.gz = g.gyro.z;
 
-    float accel_roll = atan2(a.acceleration.y, a.acceleration.z) - roll_bias;
-    float accel_pitch = atan2(-a.acceleration.x, 
-                        sqrt(a.acceleration.y * a.acceleration.y + 
-                             a.acceleration.z * a.acceleration.z)) - pitch_bias;
+    xQueueSend(rawSensorQueue, &raw, 0);
+    vTaskDelayUntil(&xLastWakeTime, pdMS_TO_TICKS(10)); // Strict 100 Hz
+  }
+}
 
-    // Gyroscope (integration, time slice/dt = 0.01s)
-    gyro_roll  = gyro_roll  + ((g.gyro.x - gyro_x_bias) * dt);
-    gyro_pitch = gyro_pitch + ((g.gyro.y - gyro_y_bias) * dt);
+//-----------------------------
+//  Calculate task helper functions
+//-----------------------------
 
-    // Gyro makes up 98% of new angle 
-    gyro_roll = (alpha * gyro_roll) + ((1.0 - alpha) * accel_roll);
-    gyro_pitch = (alpha * gyro_pitch) + ((1.0 - alpha) * accel_pitch);
+// Multiplies two quaternions: out = a * b
+void quatMultiply(const float a[4], const float b[4], float out[4]) {
+  out[0] = a[0]*b[0] - a[1]*b[1] - a[2]*b[2] - a[3]*b[3];
+  out[1] = a[0]*b[1] + a[1]*b[0] + a[2]*b[3] - a[3]*b[2];
+  out[2] = a[0]*b[2] - a[1]*b[3] + a[2]*b[0] + a[3]*b[1];
+  out[3] = a[0]*b[3] + a[1]*b[2] - a[2]*b[1] + a[3]*b[0];
+}
 
-    currentAttitude.roll = gyro_roll;
-    currentAttitude.pitch = gyro_pitch;
+// Builds a quaternion from roll, pitch, yaw (radians)
+void eulerToQuat(float roll, float pitch, float yaw, float q[4]) {
+  float cr = cosf(roll * 0.5f),  sr = sinf(roll * 0.5f);
+  float cp = cosf(pitch * 0.5f), sp = sinf(pitch * 0.5f);
+  float cy = cosf(yaw * 0.5f),   sy = sinf(yaw * 0.5f);
 
-    // 3. Send the computed angles to the display
-    xQueueOverwrite(sensorMailbox, &currentAttitude);
-    // waits exactly 10ms to ensure it meets 100Hz deadline
-    vTaskDelayUntil(&xLastWakeTime, pdMS_TO_TICKS(10)); // 100Hz 
+  q[0] = cr * cp * cy + sr * sp * sy;
+  q[1] = sr * cp * cy - cr * sp * sy;
+  q[2] = cr * sp * cy + sr * cp * sy;
+  q[3] = cr * cp * sy - sr * sp * cy;
+}
+
+
+//-----------------------------
+//    CALCULATE TASK (Consumer/Producer: Event-Driven 3D Fusion)
+//-----------------------------
+void calculateTask(void *pvParameters) {
+  AttitudeData currentAttitude = {};
+  currentAttitude.q[0] = 1.0f;
+
+  float q[4]          = { 1.0f, 0.0f, 0.0f, 0.0f };
+  float qCalOffset[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
+
+  float gyro_x_bias = 0.0f, gyro_y_bias = 0.0f, gyro_z_bias = 0.0f;
+  constexpr float dt = 0.01f;
+  constexpr float Kp = 1.5f;
+
+  // Calibration state machine (counts down 100 incoming packets = 1.0 s)
+  constexpr int CAL_TARGET_SAMPLES = 100;
+  int calSamplesLeft = 0;
+  float sum_ax = 0.0f, sum_ay = 0.0f, sum_az = 0.0f;
+  float sum_gx = 0.0f, sum_gy = 0.0f, sum_gz = 0.0f;
+
+  RawImuData raw;
+  SystemCommand cmd;
+
+  for (;;) {
+    // 1. Sleep until sensorTask pushes a new raw sample (0% CPU while waiting)
+    if (xQueueReceive(rawSensorQueue, &raw, portMAX_DELAY) == pdTRUE) {
+
+      // 2. Check if buttonTask requested calibration
+      if (xQueueReceive(commandQueue, &cmd, 0) == pdTRUE && cmd == CMD_CALIBRATE) {
+        calSamplesLeft = CAL_TARGET_SAMPLES;
+        sum_ax = sum_ay = sum_az = 0.0f;
+        sum_gx = sum_gy = sum_gz = 0.0f;
+
+        currentAttitude.isCalibrating = true;
+        xQueueOverwrite(sensorMailbox, &currentAttitude);
+      }
+
+      // 3. If calibrating, accumulate incoming 100 Hz packets without blocking I2C
+      if (calSamplesLeft > 0) {
+        sum_ax += raw.ax; sum_ay += raw.ay; sum_az += raw.az;
+        sum_gx += raw.gx; sum_gy += raw.gy; sum_gz += raw.gz;
+        calSamplesLeft--;
+
+        if (calSamplesLeft == 0) {
+          gyro_x_bias = sum_gx / CAL_TARGET_SAMPLES;
+          gyro_y_bias = sum_gy / CAL_TARGET_SAMPLES;
+          gyro_z_bias = sum_gz / CAL_TARGET_SAMPLES;
+
+          float restRoll  = atan2f(sum_ay, sum_az);
+          float restPitch = atan2f(-sum_ax, sqrtf(sum_ay * sum_ay + sum_az * sum_az));
+          eulerToQuat(restRoll, restPitch, 0.0f, q);
+
+          qCalOffset[0] =  q[0];
+          qCalOffset[1] = -q[1];
+          qCalOffset[2] = -q[2];
+          qCalOffset[3] = -q[3];
+
+          currentAttitude.isCalibrating = false;
+        }
+        continue; // Wait for next raw packet
+      }
+
+      // 4. Run 3D Quaternion Attitude Filter & time it
+      int64_t tStart = esp_timer_get_time();
+
+      float gx = raw.gx - gyro_x_bias;
+      float gy = raw.gy - gyro_y_bias;
+      float gz = raw.gz - gyro_z_bias;
+
+      float ax = raw.ax, ay = raw.ay, az = raw.az;
+      float normA = sqrtf(ax * ax + ay * ay + az * az);
+      if (normA > 0.1f) {
+        float invNorm = 1.0f / normA;
+        ax *= invNorm; ay *= invNorm; az *= invNorm;
+
+        float vx = 2.0f * (q[1]*q[3] - q[0]*q[2]);
+        float vy = 2.0f * (q[0]*q[1] + q[2]*q[3]);
+        float vz = q[0]*q[0] - q[1]*q[1] - q[2]*q[2] + q[3]*q[3];
+
+        gx += Kp * (ay * vz - az * vy);
+        gy += Kp * (az * vx - ax * vz);
+        gz += Kp * (ax * vy - ay * vx);
+      }
+
+      float q0 = q[0], q1 = q[1], q2 = q[2], q3 = q[3];
+      q[0] += 0.5f * (-q1 * gx - q2 * gy - q3 * gz) * dt;
+      q[1] += 0.5f * ( q0 * gx + q2 * gz - q3 * gy) * dt;
+      q[2] += 0.5f * ( q0 * gy - q1 * gz + q3 * gx) * dt;
+      q[3] += 0.5f * ( q0 * gz + q1 * gy - q2 * gx) * dt;
+
+      float invQ = 1.0f / sqrtf(q[0]*q[0] + q[1]*q[1] + q[2]*q[2] + q[3]*q[3]);
+      q[0] *= invQ; q[1] *= invQ; q[2] *= invQ; q[3] *= invQ;
+
+      float qRel[4];
+      quatMultiply(qCalOffset, q, qRel);
+      memcpy(currentAttitude.q, qRel, sizeof(qRel));
+
+      currentAttitude.roll  = atan2f(2.0f * (qRel[0]*qRel[1] + qRel[2]*qRel[3]),
+                                     1.0f - 2.0f * (qRel[1]*qRel[1] + qRel[2]*qRel[2]));
+      float sinP = 2.0f * (qRel[0]*qRel[2] - qRel[3]*qRel[1]);
+      if (sinP >  1.0f) sinP =  1.0f;
+      if (sinP < -1.0f) sinP = -1.0f;
+      currentAttitude.pitch = asinf(sinP);
+      currentAttitude.yaw   = atan2f(2.0f * (qRel[0]*qRel[3] + qRel[1]*qRel[2]),
+                                     1.0f - 2.0f * (qRel[2]*qRel[2] + qRel[3]*qRel[3]));
+
+      currentAttitude.mathTimeUs = (uint32_t)(esp_timer_get_time() - tStart);
+
+      // 5. Publish latest attitude to displayTask
+      xQueueOverwrite(sensorMailbox, &currentAttitude);
+    }
   }
 }
 
