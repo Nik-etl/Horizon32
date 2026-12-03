@@ -142,7 +142,7 @@ void initLCD() {
   buscfg.max_transfer_sz = 32768;
 
   spi_device_interface_config_t devcfg = {};
-  devcfg.clock_speed_hz = 40 * 1000 * 1000;
+  devcfg.clock_speed_hz = 26 * 1000 * 1000;
   devcfg.mode           = 0;
   devcfg.spics_io_num   = LCD_CS_PIN;
   devcfg.queue_size     = 4; // 4 x 60-row strips per frame
@@ -158,6 +158,7 @@ void initLCD() {
   sendCmd(0x3A); uint8_t colmod = 0x55; sendData(&colmod, 1); // RGB565
   sendCmd(0x36); uint8_t madctl = 0x00; sendData(&madctl, 1); // Orientation
   sendCmd(0x21); // Inversion ON (IPS panel)
+  sendCmd(0xC6); uint8_t fr = 0x1E; sendData(&fr, 1); // ~39 Hz panel refresh (reduces tearing flicker)
 
   uint8_t win[] = { 0x00, 0x00, 0x00, 239 };
   sendCmd(0x2A); sendData(win, 4);
@@ -333,7 +334,9 @@ void sensorTask(void *pvParameters) {
         float sum_pitch = 0.0f, sum_roll = 0.0f;
         float sum_gx    = 0.0f, sum_gy   = 0.0f;
         constexpr int num_samples = 100;
-
+        currentAttitude.isCalibrating = true;
+        
+        xQueueOverwrite(sensorMailbox, &currentAttitude); 
         for (int i = 0; i < num_samples; i++) {
           mpu.getEvent(&a, &g, &temp);
 
