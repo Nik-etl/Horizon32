@@ -34,6 +34,17 @@ constexpr uint8_t LCD_SCK_PIN  = 12;
 constexpr uint8_t LCD_DC_PIN   = 13;
 constexpr uint8_t LCD_BL_PIN   = 14;
 
+constexpr uint16_t LCD_WIDTH       = 240;
+constexpr uint16_t LCD_HEIGHT      = 240;
+constexpr size_t   FRAME_BYTES     = LCD_WIDTH * LCD_HEIGHT * sizeof(uint16_t); // 115,200 B
+
+constexpr int      DMA_CHUNKS      = 4;
+constexpr int      ROWS_PER_CHUNK  = LCD_HEIGHT / DMA_CHUNKS;                   // 60 rows
+constexpr size_t   DMA_CHUNK_BYTES = LCD_WIDTH * ROWS_PER_CHUNK * sizeof(uint16_t); // 28,800 B
+
+static_assert(LCD_HEIGHT % DMA_CHUNKS == 0, "LCD_HEIGHT must divide evenly by DMA_CHUNKS");
+static_assert(DMA_CHUNK_BYTES <= 32768,     "DMA chunk exceeds ESP32-S3 32 KB hardware limit");
+
 // IMU and Button
 
 constexpr uint8_t SDA_PIN = 8; //blue
@@ -45,6 +56,7 @@ constexpr unsigned long I2C_FREQUENCY = 400000; //400KHz (Fast mode)
 QueueHandle_t sensorMailbox;
 QueueHandle_t commandQueue;
 SemaphoreHandle_t buttonSemaphore; 
+SemaphoreHandle_t dmaDoneSemaphore;
 
 // --- Data Structures ---
 struct AttitudeData {
@@ -68,7 +80,17 @@ void buttonTask(void *pvParameters);
 //  LCD & SPI DMA HELPERS
 //-----------------------------
 void IRAM_ATTR lcd_pre_cb(spi_transaction_t *t) {
-  gpio_set_level((gpio_num_t)LCD_DC_PIN, (int)(intptr_t)t->user);
+  int dc = ((intptr_t)t->user) & 0x01; // Bit 0 = DC pin (0 or 1)
+  gpio_set_level((gpio_num_t)LCD_DC_PIN, dc);
+}
+
+void IRAM_ATTR lcd_post_cb(spi_transaction_t *t) {
+  // Check if bit 1 is set (meaning "last strip of frame")
+  if ((intptr_t)t->user & 0x02) {
+    BaseType_t woken = pdFALSE;
+    xSemaphoreGiveFromISR(dmaDoneSemaphore, &woken);
+    portYIELD_FROM_ISR(woken);
+  }
 }
 
 void sendCmd(uint8_t cmd) {
@@ -125,6 +147,7 @@ void initLCD() {
   devcfg.spics_io_num   = LCD_CS_PIN;
   devcfg.queue_size     = 4; // 4 x 60-row strips per frame
   devcfg.pre_cb         = lcd_pre_cb;
+  devcfg.post_cb        = lcd_post_cb; //hook to isr
 
   ESP_ERROR_CHECK(spi_bus_initialize(SPI2_HOST, &buscfg, SPI_DMA_CH_AUTO));
   ESP_ERROR_CHECK(spi_bus_add_device(SPI2_HOST, &devcfg, &spi));
@@ -159,7 +182,63 @@ void initLCD() {
 //-----------------------------
 // TODO: implement edge handling
 void draw_to_ram(const AttitudeData& attitude) {
-  ;
+  if (attitude.isCalibrating) {
+    sprite.fillSprite(TFT_BLACK);
+    sprite.setTextColor(TFT_YELLOW);
+    sprite.setTextSize(2);
+    sprite.setCursor(36, 110);
+    sprite.print("CALIBRATING...");
+    return;
+  }
+
+  const uint16_t SKY_COLOR    = sprite.color565(70, 150, 230);
+  const uint16_t GROUND_COLOR = sprite.color565(140, 85, 40);
+
+  sprite.fillSprite(SKY_COLOR);
+
+  // Convert pitch radians to screen pixels (~140 px per radian)
+  float pitchPx = attitude.pitch * 140.0f;
+  float c  = cosf(attitude.roll);
+  float s  = sinf(attitude.roll);
+  float cx = 120.0f - s * pitchPx;
+  float cy = 120.0f + c * pitchPx;
+
+  const float W = 250.0f;
+  const float D = 300.0f;
+
+  int x0 = (int)(cx - c * W), y0 = (int)(cy - s * W);
+  int x1 = (int)(cx + c * W), y1 = (int)(cy + s * W);
+  int x2 = (int)(x1 - s * D), y2 = (int)(y1 + c * D);
+  int x3 = (int)(x0 - s * D), y3 = (int)(y0 + c * D);
+
+  sprite.fillTriangle(x0, y0, x1, y1, x2, y2, GROUND_COLOR);
+  sprite.fillTriangle(x0, y0, x2, y2, x3, y3, GROUND_COLOR);
+  sprite.drawLine(x0, y0, x1, y1, TFT_WHITE);
+
+  // Pitch ladder lines
+  for (int i = -3; i <= 3; i++) {
+    if (i == 0) continue;
+    float off = i * 25.0f;
+    float halfLen = (i % 2 == 0) ? 30.0f : 15.0f;
+    float lx = cx - s * off;
+    float ly = cy + c * off;
+    sprite.drawLine((int)(lx - c * halfLen), (int)(ly - s * halfLen),
+                    (int)(lx + c * halfLen), (int)(ly + s * halfLen), TFT_WHITE);
+  }
+
+  // Fixed aircraft reference reticle
+  sprite.drawFastHLine(90, 120, 22, TFT_YELLOW);
+  sprite.drawFastHLine(128, 120, 22, TFT_YELLOW);
+  sprite.fillCircle(120, 120, 3, TFT_YELLOW);
+
+  // Degree readout (fixed char buffer = zero heap allocation)
+  char buf[24];
+  snprintf(buf, sizeof(buf), "R:%5.1f P:%5.1f",
+           attitude.roll * 57.2958f, attitude.pitch * 57.2958f);
+  sprite.setTextColor(TFT_WHITE);
+  sprite.setTextSize(2);
+  sprite.setCursor(8, 8);
+  sprite.print(buf);
 }
 
 //-----------------------------
@@ -184,15 +263,14 @@ void setup() {
   Serial.begin(115200);
   delay(300);
   
-  // 1. Init I2C Hardware
-  Wire.begin(SDA_PIN, SCL_PIN); 
+  dmaDoneSemaphore = xSemaphoreCreateBinary(); // used for interupt in initLCD
   // 1. Init I2C & LCD Hardware
-  Wire.begin(SDA_PIN, SCL_PIN);
+  Wire.begin(SDA_PIN, SCL_PIN); 
   Wire.setClock(I2C_FREQUENCY);
   initLCD();
-
+  
   Serial.printf("PSRAM size: %u bytes\n", ESP.getPsramSize());
-
+  
   if (!mpu.begin()) {
     Serial.println("MPU-6050 not found — run the I2C scanner first.");
     while (true) delay(1000);
@@ -200,11 +278,12 @@ void setup() {
   mpu.setAccelerometerRange(MPU6050_RANGE_2_G); 
   mpu.setGyroRange(MPU6050_RANGE_250_DEG);      
   mpu.setFilterBandwidth(MPU6050_BAND_21_HZ);   
-
+  
   // 2. Initialize RTOS Primitives
   sensorMailbox = xQueueCreate(1, sizeof(AttitudeData)); // Length 1 for latest data only
   commandQueue = xQueueCreate(5, sizeof(SystemCommand)); // Queue for button presses
   buttonSemaphore = xSemaphoreCreateBinary();
+  dmaDoneSemaphore = xSemaphoreCreateBinary();
   
   // Interrupt initialization
   pinMode(BUTTON_PIN, INPUT_PULLUP);
@@ -321,33 +400,53 @@ void sensorTask(void *pvParameters) {
 //-----------------------------
 
 void displayTask(void *pvParameters) {
-  AttitudeData displayData;
-  Serial.println("Display Task started.");
+  AttitudeData displayData = { 0.0f, 0.0f, false };
 
+  const int CHUNKS         = 4;
+  const int ROWS_PER_CHUNK = 60;
+  const size_t CHUNK_BYTES = 240 * ROWS_PER_CHUNK * 2; // 28,800 bytes (< 32 KB limit)
+
+  // Pre-build the 4 SPI DMA strip descriptors once
+  spi_transaction_t trans[DMA_CHUNKS] = {};
+  for (int c = 0; c < CHUNKS; c++) {
+    trans[c].length    = CHUNK_BYTES * 8;
+    trans[c].tx_buffer = frameBuffer + (c * 240 * ROWS_PER_CHUNK);
+    // Strips 0..2 = Data (0x01); Strip 3 = Data + Last-Strip ISR flag (0x03)
+    trans[c].user      = (c == CHUNKS - 1) ? (void*)0x03 : (void*)0x01;
+  }
+
+  // Wait for the first valid reading from sensorTask
   xQueueReceive(sensorMailbox, &displayData, portMAX_DELAY);
-  
-  // Draw it to the ESP32 RAM
-  draw_to_ram(displayData);
 
-  // ==========================================
-  // 2. MAIN LOOP 
-  // ==========================================
+  TickType_t xLastWakeTime = xTaskGetTickCount();
+
   for (;;) {
-    // Wait up to 100ms for fresh data
-    if (xQueueReceive(sensorMailbox, &displayData, pdMS_TO_TICKS(100)) == pdTRUE) {
+    // 1. Grab latest attitude if available (0 wait so 30 FPS cadence stays exact)
+    xQueueReceive(sensorMailbox, &displayData, 0);
 
-      
-      Serial.printf("Pitch: %.1f | Roll: %.1f\n", displayData.pitch, displayData.roll);
-      
+    // 2. Render frame into internal SRAM (~1.32 ms)
+    draw_to_ram(displayData);
 
-    } else {
-      Serial.println("Display Task: Mailbox is empty! Sensor Task is not sending data.");
+    // 3. Reset LCD cursor to (0,0) and queue all 4 DMA strips (~0.06 ms)
+    sendCmd(0x2C);
+    for (int c = 0; c < CHUNKS; c++) {
+      ESP_ERROR_CHECK(spi_device_queue_trans(spi, &trans[c], portMAX_DELAY));
     }
-    
-    // Sleep to maintain ~20Hz refresh rate (50ms total per frame)
-    vTaskDelay(pdMS_TO_TICKS(30)); 
+
+    // 4. Sleep until Strip 4's ISR gives dmaDoneSemaphore (~23.04 ms, 0% CPU)
+    xSemaphoreTake(dmaDoneSemaphore, portMAX_DELAY);
+
+    // 5. Recycle the 4 finished transaction slots from ESP-IDF's internal queue
+    for (int c = 0; c < CHUNKS; c++) {
+      spi_transaction_t *rtrans;
+      ESP_ERROR_CHECK(spi_device_get_trans_result(spi, &rtrans, 0));
+    }
+
+    // 6. Sleep remaining ~8.9 ms to lock refresh rate at 30 FPS (33 ms period)
+    vTaskDelayUntil(&xLastWakeTime, pdMS_TO_TICKS(33));
   }
 }
+
 //-----------------------------
 //    BUTTON TASK
 //-----------------------------
