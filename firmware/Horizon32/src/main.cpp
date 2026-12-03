@@ -113,6 +113,11 @@ void calculateTask(void* pvParameters) {
   AttitudeData currentAttitude = {};
   currentAttitude.q[0] = 1.0f;
 
+  // on startup automatically calibrate
+  estimator.startCalibration();
+  currentAttitude.isCalibrating = true;
+  xQueueOverwrite(sensorMailbox, &currentAttitude);
+
   constexpr float DT = 0.01f;
   RawImuData raw;
   SystemCommand cmd;
