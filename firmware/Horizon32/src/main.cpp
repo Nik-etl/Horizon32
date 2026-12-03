@@ -202,9 +202,87 @@ void initLCD() {
 }
 
 //-----------------------------
-//  DRAWING LOGIC (Graphics Mode)
+//  3D PROJECTION & CLIPPING HELPERS
 //-----------------------------
-// TODO: implement edge handling
+struct Vec3 {
+  float x, y, z; // Camera space: x = forward depth, y = right, z = down
+};
+
+constexpr float CAM_FOCAL_LEN  = 160.0f; // ~74 deg horizontal FOV
+constexpr float CAM_NEAR_PLANE = 1.0f;   // Clip anything closer than 1.0 unit
+constexpr float GROUND_ALT     = 10.0f;  // Camera height above ground plane
+constexpr float GROUND_EXTENT  = 100.0f; // Half-width of ground patch (keeps coords < int16 max)
+
+// Rotates a World vector (North, East, Down) into Body/Camera space using conjugate of q
+Vec3 worldToCamera(const float q[4], float wx, float wy, float wz) {
+  float w =  q[0];
+  float x = -q[1];
+  float y = -q[2];
+  float z = -q[3];
+
+  float tx = 2.0f * (y * wz - z * wy);
+  float ty = 2.0f * (z * wx - x * wz);
+  float tz = 2.0f * (x * wy - y * wx);
+
+  return {
+    wx + w * tx + (y * tz - z * ty),
+    wy + w * ty + (z * tx - x * tz),
+    wz + w * tz + (x * ty - y * tx)
+  };
+}
+
+// Clips a 4-corner 3D quad against x >= CAM_NEAR_PLANE (returns 0 to 5 vertices)
+int clipQuadNear(const Vec3 in[4], Vec3 out[6]) {
+  int outCount = 0;
+  for (int i = 0; i < 4; i++) {
+    const Vec3& curr = in[i];
+    const Vec3& prev = in[(i + 3) % 4];
+    bool currIn = (curr.x >= CAM_NEAR_PLANE);
+    bool prevIn = (prev.x >= CAM_NEAR_PLANE);
+
+    if (currIn != prevIn) {
+      float t = (CAM_NEAR_PLANE - prev.x) / (curr.x - prev.x);
+      out[outCount++] = {
+        CAM_NEAR_PLANE,
+        prev.y + t * (curr.y - prev.y),
+        prev.z + t * (curr.z - prev.z)
+      };
+    }
+    if (currIn) {
+      out[outCount++] = curr;
+    }
+  }
+  return outCount;
+}
+
+// Clips and draws a single 3D line segment onto the sprite
+void drawLine3D(const float q[4], float x0, float y0, float z0,
+                float x1, float y1, float z1, uint16_t color) {
+  Vec3 a = worldToCamera(q, x0, y0, z0);
+  Vec3 b = worldToCamera(q, x1, y1, z1);
+
+  bool aIn = (a.x >= CAM_NEAR_PLANE);
+  bool bIn = (b.x >= CAM_NEAR_PLANE);
+  if (!aIn && !bIn) return; // Completely behind camera
+
+  if (!aIn) {
+    float t = (CAM_NEAR_PLANE - a.x) / (b.x - a.x);
+    a = { CAM_NEAR_PLANE, a.y + t * (b.y - a.y), a.z + t * (b.z - a.z) };
+  } else if (!bIn) {
+    float t = (CAM_NEAR_PLANE - b.x) / (a.x - b.x);
+    b = { CAM_NEAR_PLANE, b.y + t * (a.y - b.y), b.z + t * (a.z - b.z) };
+  }
+
+  int sx0 = (int)(120.0f + CAM_FOCAL_LEN * (a.y / a.x));
+  int sy0 = (int)(120.0f + CAM_FOCAL_LEN * (a.z / a.x));
+  int sx1 = (int)(120.0f + CAM_FOCAL_LEN * (b.y / b.x));
+  int sy1 = (int)(120.0f + CAM_FOCAL_LEN * (b.z / b.x));
+  sprite.drawLine(sx0, sy0, sx1, sy1, color);
+}
+
+//-----------------------------
+//  DRAWING LOGIC (3D Perspective Mode)
+//-----------------------------
 void draw_to_ram(const AttitudeData& attitude) {
   if (attitude.isCalibrating) {
     sprite.fillSprite(TFT_BLACK);
@@ -215,53 +293,61 @@ void draw_to_ram(const AttitudeData& attitude) {
     return;
   }
 
-  const uint16_t SKY_COLOR    = sprite.color565(70, 150, 230);
-  const uint16_t GROUND_COLOR = sprite.color565(140, 85, 40);
+  const uint16_t SKY_COLOR    = sprite.color565(55, 135, 220);
+  const uint16_t GROUND_COLOR = sprite.color565(125, 75, 35);
+  const uint16_t GRID_COLOR   = sprite.color565(165, 110, 60);
 
   sprite.fillSprite(SKY_COLOR);
 
-  // Convert pitch radians to screen pixels (~140 px per radian)
-  float pitchPx = attitude.pitch * 140.0f;
-  float c  = cosf(attitude.roll);
-  float s  = sinf(attitude.roll);
-  float cx = 120.0f - s * pitchPx;
-  float cy = 120.0f + c * pitchPx;
+  // 1. Transform & clip the 3D ground plane quad (Z = +GROUND_ALT)
+  Vec3 groundWorld[4] = {
+    worldToCamera(attitude.q, -GROUND_EXTENT, -GROUND_EXTENT, GROUND_ALT),
+    worldToCamera(attitude.q,  GROUND_EXTENT, -GROUND_EXTENT, GROUND_ALT),
+    worldToCamera(attitude.q,  GROUND_EXTENT,  GROUND_EXTENT, GROUND_ALT),
+    worldToCamera(attitude.q, -GROUND_EXTENT,  GROUND_EXTENT, GROUND_ALT)
+  };
 
-  const float W = 250.0f;
-  const float D = 300.0f;
+  Vec3 clipped[6];
+  int numVerts = clipQuadNear(groundWorld, clipped);
 
-  int x0 = (int)(cx - c * W), y0 = (int)(cy - s * W);
-  int x1 = (int)(cx + c * W), y1 = (int)(cy + s * W);
-  int x2 = (int)(x1 - s * D), y2 = (int)(y1 + c * D);
-  int x3 = (int)(x0 - s * D), y3 = (int)(y0 + c * D);
-
-  sprite.fillTriangle(x0, y0, x1, y1, x2, y2, GROUND_COLOR);
-  sprite.fillTriangle(x0, y0, x2, y2, x3, y3, GROUND_COLOR);
-  sprite.drawLine(x0, y0, x1, y1, TFT_WHITE);
-
-  // Pitch ladder lines
-  for (int i = -3; i <= 3; i++) {
-    if (i == 0) continue;
-    float off = i * 25.0f;
-    float halfLen = (i % 2 == 0) ? 30.0f : 15.0f;
-    float lx = cx - s * off;
-    float ly = cy + c * off;
-    sprite.drawLine((int)(lx - c * halfLen), (int)(ly - s * halfLen),
-                    (int)(lx + c * halfLen), (int)(ly + s * halfLen), TFT_WHITE);
+  if (numVerts >= 3) {
+    int px[6], py[6];
+    for (int i = 0; i < numVerts; i++) {
+      px[i] = (int)(120.0f + CAM_FOCAL_LEN * (clipped[i].y / clipped[i].x));
+      py[i] = (int)(120.0f + CAM_FOCAL_LEN * (clipped[i].z / clipped[i].x));
+    }
+    // Fill ground polygon as a triangle fan
+    for (int i = 1; i < numVerts - 1; i++) {
+      sprite.fillTriangle(px[0], py[0], px[i], py[i], px[i + 1], py[i + 1], GROUND_COLOR);
+    }
   }
 
-  // Fixed aircraft reference reticle
+  // 2. Draw 3D perspective ground grid lines every 25 units
+  for (float d = -GROUND_EXTENT; d <= GROUND_EXTENT; d += 25.0f) {
+    drawLine3D(attitude.q, d, -GROUND_EXTENT, GROUND_ALT, d, GROUND_EXTENT, GROUND_ALT, GRID_COLOR);
+    drawLine3D(attitude.q, -GROUND_EXTENT, d, GROUND_ALT, GROUND_EXTENT, d, GROUND_ALT, GRID_COLOR);
+  }
+
+  // 3. Draw crisp 3D horizon boundary (at Z = 0, far distance = 100 units)
+  drawLine3D(attitude.q,  100.0f, -100.0f, 0.0f,  100.0f,  100.0f, 0.0f, TFT_WHITE);
+  drawLine3D(attitude.q,  100.0f,  100.0f, 0.0f, -100.0f,  100.0f, 0.0f, TFT_WHITE);
+  drawLine3D(attitude.q, -100.0f,  100.0f, 0.0f, -100.0f, -100.0f, 0.0f, TFT_WHITE);
+  drawLine3D(attitude.q, -100.0f, -100.0f, 0.0f,  100.0f, -100.0f, 0.0f, TFT_WHITE);
+
+  // 4. Fixed aircraft reference reticle
   sprite.drawFastHLine(90, 120, 22, TFT_YELLOW);
   sprite.drawFastHLine(128, 120, 22, TFT_YELLOW);
   sprite.fillCircle(120, 120, 3, TFT_YELLOW);
 
-  // Degree readout (fixed char buffer = zero heap allocation)
-  char buf[24];
-  snprintf(buf, sizeof(buf), "R:%5.1f P:%5.1f",
-           attitude.roll * 57.2958f, attitude.pitch * 57.2958f);
+  // 5. Numeric R / P / Y degree readout
+  char buf[32];
+  snprintf(buf, sizeof(buf), "R:%4.0f P:%4.0f Y:%4.0f",
+           attitude.roll * 57.2958f,
+           attitude.pitch * 57.2958f,
+           attitude.yaw * 57.2958f);
   sprite.setTextColor(TFT_WHITE);
   sprite.setTextSize(2);
-  sprite.setCursor(8, 8);
+  sprite.setCursor(6, 8);
   sprite.print(buf);
 }
 
