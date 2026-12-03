@@ -262,45 +262,42 @@ void ARDUINO_ISR_ATTR buttonISR() {
 void setup() {
   Serial.begin(115200);
   delay(300);
-  
-  dmaDoneSemaphore = xSemaphoreCreateBinary(); // used for interupt in initLCD
-  // 1. Init I2C & LCD Hardware
-  Wire.begin(SDA_PIN, SCL_PIN); 
+
+  // 1. Initialize RTOS Primitives before any hardware interrupts
+  sensorMailbox    = xQueueCreate(1, sizeof(AttitudeData));
+  commandQueue     = xQueueCreate(5, sizeof(SystemCommand));
+  buttonSemaphore  = xSemaphoreCreateBinary();
+  dmaDoneSemaphore = xSemaphoreCreateBinary();
+
+  // 2. Init I2C (400 kHz Fast Mode) & MPU-6050
+  Wire.begin(SDA_PIN, SCL_PIN);
   Wire.setClock(I2C_FREQUENCY);
-  initLCD();
-  
-  Serial.printf("PSRAM size: %u bytes\n", ESP.getPsramSize());
-  
+
   if (!mpu.begin()) {
     Serial.println("MPU-6050 not found — run the I2C scanner first.");
     while (true) delay(1000);
   }
-  mpu.setAccelerometerRange(MPU6050_RANGE_2_G); 
-  mpu.setGyroRange(MPU6050_RANGE_250_DEG);      
-  mpu.setFilterBandwidth(MPU6050_BAND_21_HZ);   
-  
-  // 2. Initialize RTOS Primitives
-  sensorMailbox = xQueueCreate(1, sizeof(AttitudeData)); // Length 1 for latest data only
-  commandQueue = xQueueCreate(5, sizeof(SystemCommand)); // Queue for button presses
-  buttonSemaphore = xSemaphoreCreateBinary();
-  dmaDoneSemaphore = xSemaphoreCreateBinary();
-  
-  // Interrupt initialization
+  mpu.setAccelerometerRange(MPU6050_RANGE_2_G);
+  mpu.setGyroRange(MPU6050_RANGE_250_DEG);
+  mpu.setFilterBandwidth(MPU6050_BAND_21_HZ);
+
+  // 3. Init ST7789 SPI2 DMA & SRAM Framebuffer
+  initLCD();
+
+  // 4. Button Interrupt
   pinMode(BUTTON_PIN, INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(BUTTON_PIN), buttonISR, CHANGE);
 
-  // 3. Launch Tasks
-  if (sensorMailbox != NULL && commandQueue != NULL) { //TODO: PDPASS CONDITIONAL
-    // xTaskCreate(Function, Name, Stack Size, Params, Priority, Handle)
-    // priority: 3 highest, 1 lowest
-    xTaskCreatePinnedToCore(sensorTask,  "Sensor",  4096, NULL, 3, NULL, 1); 
-    xTaskCreatePinnedToCore(buttonTask,  "Button",  2048, NULL, 2, NULL, 1); 
-    xTaskCreatePinnedToCore(displayTask, "Display", 4096, NULL, 1, NULL, 1); 
+  // 5. Launch Tasks (verify all primitives succeeded)
+  if (sensorMailbox && commandQueue && buttonSemaphore && dmaDoneSemaphore) {
+    xTaskCreatePinnedToCore(sensorTask,  "Sensor",  4096, NULL, 3, NULL, 1);
+    xTaskCreatePinnedToCore(buttonTask,  "Button",  2048, NULL, 2, NULL, 1);
+    xTaskCreatePinnedToCore(displayTask, "Display", 4096, NULL, 1, NULL, 1);
   }
+
   Serial.printf("Free Internal SRAM: %u KB\n", ESP.getFreeHeap() / 1024);
   Serial.printf("Largest Contiguous SRAM Block: %u KB\n",
-              heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024);
-  Serial.printf("Free PSRAM: %u KB\n", ESP.getFreePsram() / 1024);
+                heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024);
 }
 
   void loop() {
@@ -316,12 +313,14 @@ void sensorTask(void *pvParameters) {
   currentAttitude.isCalibrating = false;
 
   // --- Filter & Calibration Variables ---
-  float gyro_pitch = 0.0; 
-  float gyro_roll = 0.0;  
-  float pitch_bias = 0.0; 
-  float roll_bias = 0.0;  
-  const float dt = 0.01;    
-  const float alpha = 0.98;
+  float gyro_pitch  = 0.0f;
+  float gyro_roll   = 0.0f;
+  float pitch_bias  = 0.0f;
+  float roll_bias   = 0.0f;
+  float gyro_x_bias = 0.0f;
+  float gyro_y_bias = 0.0f;
+  constexpr float dt    = 0.01f;
+  constexpr float alpha = 0.98f;
 
   sensors_event_t a, g, temp; 
   SystemCommand cmd;
@@ -331,39 +330,33 @@ void sensorTask(void *pvParameters) {
   for (;;) {
     if (xQueueReceive(commandQueue, &cmd, 0) == pdTRUE) {
       if (cmd == CMD_CALIBRATE){
-        // Step A: Tell the display we are starting calibration
-        currentAttitude.isCalibrating = true;
-        xQueueOverwrite(sensorMailbox, &currentAttitude);
+        float sum_pitch = 0.0f, sum_roll = 0.0f;
+        float sum_gx    = 0.0f, sum_gy   = 0.0f;
+        constexpr int num_samples = 100;
 
-        float sum_pitch = 0.0;
-        float sum_roll = 0.0;
-        const int num_samples = 100;
-
-        // Step B: Take 100 readings (at 100hz = 1 second)
-        for (int i = 0; i < num_samples;i++){
+        for (int i = 0; i < num_samples; i++) {
           mpu.getEvent(&a, &g, &temp);
-          
-          float sample_roll = atan2(a.acceleration.y, a.acceleration.z);
-          float sample_pitch = atan2(-a.acceleration.x, 
-            sqrt(a.acceleration.y * a.acceleration.y + 
-              a.acceleration.z * a.acceleration.z));
-              
-              sum_roll += sample_roll;
-              sum_pitch += sample_pitch;
 
-        vTaskDelay(pdMS_TO_TICKS(10)); // Wait 10ms before next sample
+          sum_roll  += atan2f(a.acceleration.y, a.acceleration.z);
+          sum_pitch += atan2f(-a.acceleration.x,
+                              sqrtf(a.acceleration.y * a.acceleration.y +
+                                    a.acceleration.z * a.acceleration.z));
+          sum_gx += g.gyro.x;
+          sum_gy += g.gyro.y;
+
+          vTaskDelay(pdMS_TO_TICKS(10));
         }
-        
-        // Average biases calculation
-        pitch_bias = sum_pitch / num_samples;
-        roll_bias = sum_roll / num_samples;
 
-        // Reset running filter angles
-        gyro_pitch = 0.0;
-        gyro_roll = 0.0;
+        pitch_bias  = sum_pitch / num_samples;
+        roll_bias   = sum_roll  / num_samples;
+        gyro_x_bias = sum_gx    / num_samples;
+        gyro_y_bias = sum_gy    / num_samples;
 
-        // Step C: Calibration done, resume normal operation
+        gyro_pitch = 0.0f;
+        gyro_roll  = 0.0f;
+
         currentAttitude.isCalibrating = false;
+        xLastWakeTime = xTaskGetTickCount(); // Prevent post-calibration catch-up burst
       }
     }
 
