@@ -53,7 +53,7 @@ constexpr uint8_t BUTTON_PIN = 42;
 constexpr unsigned long I2C_FREQUENCY = 400000; //400KHz (Fast mode)
 
 // --- FreeRTOS Handles ---
-QueueHandle_t sensorMailbox;
+QueueHandle_t attitudeMailbox;
 QueueHandle_t rawSensorQueue;
 QueueHandle_t commandQueue;
 SemaphoreHandle_t buttonSemaphore; 
@@ -82,7 +82,7 @@ bool firstFrame = true; // send full buffer flag
 void sensorTask(void *pvParameters);
 void calculateTask(void *pvParameters);
 void displayTask(void *pvParameters);
-void buttonTask(void *pvParameters);
+void commandTask(void *pvParameters);
 
 
 
@@ -427,7 +427,7 @@ void setup() {
 
   // 1. Initialize RTOS Primitives before any hardware interrupts
   rawSensorQueue   = xQueueCreate(4, sizeof(RawImuData));
-  sensorMailbox    = xQueueCreate(1, sizeof(AttitudeData));
+  attitudeMailbox    = xQueueCreate(1, sizeof(AttitudeData));
   commandQueue     = xQueueCreate(5, sizeof(SystemCommand));
   buttonSemaphore  = xSemaphoreCreateBinary();
   dmaDoneSemaphore = xSemaphoreCreateBinary();
@@ -452,10 +452,10 @@ void setup() {
   attachInterrupt(digitalPinToInterrupt(BUTTON_PIN), buttonISR, CHANGE);
 
   // 5. Launch Tasks (verify all primitives succeeded)
-  if (rawSensorQueue && sensorMailbox && commandQueue && buttonSemaphore && dmaDoneSemaphore) {
+  if (rawSensorQueue && attitudeMailbox && commandQueue && buttonSemaphore && dmaDoneSemaphore) {
     xTaskCreatePinnedToCore(sensorTask,    "Sensor",    3072, NULL, 3, NULL, 1);
     xTaskCreatePinnedToCore(calculateTask, "Calculate", 4096, NULL, 3, NULL, 1);
-    xTaskCreatePinnedToCore(buttonTask,    "Button",    2048, NULL, 2, NULL, 1);
+    xTaskCreatePinnedToCore(commandTask,    "Button",    2048, NULL, 2, NULL, 1);
     xTaskCreatePinnedToCore(displayTask,   "Display",   4096, NULL, 1, NULL, 1);
   }
 
@@ -480,12 +480,12 @@ void sensorTask(void *pvParameters) {
   for (;;) {
     mpu.getEvent(&a, &g, &temp);
 
-    raw.ax = a.acceleration.x;
-    raw.ay = a.acceleration.y;
-    raw.az = a.acceleration.z;
-    raw.gx = g.gyro.x;
-    raw.gy = g.gyro.y;
-    raw.gz = g.gyro.z;
+    raw.ax = -a.acceleration.x;
+    raw.ay =  a.acceleration.y;
+    raw.az =  a.acceleration.z;
+    raw.gx =  g.gyro.x;
+    raw.gy = -g.gyro.y;
+    raw.gz =  g.gyro.z;
 
     xQueueSend(rawSensorQueue, &raw, 0);
     vTaskDelayUntil(&xLastWakeTime, pdMS_TO_TICKS(10)); // Strict 100 Hz
@@ -544,14 +544,14 @@ void calculateTask(void *pvParameters) {
     // 1. Sleep until sensorTask pushes a new raw sample (0% CPU while waiting)
     if (xQueueReceive(rawSensorQueue, &raw, portMAX_DELAY) == pdTRUE) {
 
-      // 2. Check if buttonTask requested calibration
+      // 2. Check if commandTask requested calibration
       if (xQueueReceive(commandQueue, &cmd, 0) == pdTRUE && cmd == CMD_CALIBRATE) {
         calSamplesLeft = CAL_TARGET_SAMPLES;
         sum_ax = sum_ay = sum_az = 0.0f;
         sum_gx = sum_gy = sum_gz = 0.0f;
 
         currentAttitude.isCalibrating = true;
-        xQueueOverwrite(sensorMailbox, &currentAttitude);
+        xQueueOverwrite(attitudeMailbox, &currentAttitude);
       }
 
       // 3. If calibrating, accumulate incoming 100 Hz packets without blocking I2C
@@ -626,7 +626,7 @@ void calculateTask(void *pvParameters) {
       currentAttitude.mathTimeUs = (uint32_t)(esp_timer_get_time() - tStart);
 
       // 5. Publish latest attitude to displayTask
-      xQueueOverwrite(sensorMailbox, &currentAttitude);
+      xQueueOverwrite(attitudeMailbox, &currentAttitude);
     }
   }
 }
@@ -652,7 +652,7 @@ void displayTask(void *pvParameters) {
   }
 
   // Wait for the first valid reading from sensorTask
-  xQueueReceive(sensorMailbox, &displayData, portMAX_DELAY);
+  xQueueReceive(attitudeMailbox, &displayData, portMAX_DELAY);
 
   uint32_t frameCount = 0;
   uint64_t sumDrawUs  = 0;
@@ -664,7 +664,7 @@ void displayTask(void *pvParameters) {
 
  for (;;) {
     // 1. Grab latest attitude if available
-    xQueueReceive(sensorMailbox, &displayData, 0);
+    xQueueReceive(attitudeMailbox, &displayData, 0);
 
     // 2. Render 3D scene & measure CPU draw time
     int64_t tDrawStart = esp_timer_get_time();
@@ -721,7 +721,7 @@ void displayTask(void *pvParameters) {
 //    BUTTON TASK
 //-----------------------------
 
-void buttonTask(void *pvParameters) {
+void commandTask(void *pvParameters) {
   uint32_t pressStartTime = 0;
   bool isTrackingPress = false;
 
