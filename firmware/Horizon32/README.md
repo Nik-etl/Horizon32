@@ -101,6 +101,7 @@ updating gyro values: 9.5ms
 | **2× Octal PSRAM** | 6.34 ms | 15.21 ms | 2.35 ms | **24.12 ms** | **41.5 FPS** |
 
 ### Key Takeaways
-- **Wire Bottleneck:** At the maximum in-spec SPI clock (**40 MHz**), the physical wire transfer for 115.2 KB is **23.04 ms** (~43.4 FPS ceiling).
-- **Library DMA Behavior:** `LovyanGFX`'s `pushImageDMA()` routes PSRAM through internal bounce buffers, blocking the CPU for `25.70 ms` and preventing double-buffered overlap.
-- **Final Architecture (`2× Octal PSRAM` Hybrid):** Using `LGFX_Sprite` purely as an off-screen canvas with native ESP-IDF `spi_device_queue_trans()` hides the entire `6.34 ms` PSRAM render time behind the SPI transfer. This delivers **41.5 FPS** (within 0.73 ms of SRAM speed), yields **~15.2 ms** of 0%-CPU semaphore sleep per frame for the 100 Hz IMU task, and keeps **230.4 KB** of internal SRAM completely free.
+### Key Takeaways
+- **Bottleneck:** At the maximum in-spec SPI clock (**40 MHz**), the **23.04 ms** SPI wire transfer (~43.4 FPS ceiling) is the hard limit—not CPU rendering.
+- **Why Hybrid DMA:** `LovyanGFX`'s `pushImageDMA()` blocks the CPU for `16.49–25.70 ms` copying slices into bounce buffers. Using `LGFX_Sprite` purely for off-screen rendering with native ESP-IDF `spi_device_queue_trans()` (4 × 60-row strips = 28.8 KB each to stay under the ESP32-S3's 32 KB DMA limit) drops queue overhead to **0.06 ms** and puts the CPU into `waiti` sleep during transfer.
+- **Final Architecture (`1× Internal SRAM`):** Because SRAM draws in **1.32 ms** with zero cache-flush penalty, a single 115.2 KB internal SRAM buffer reaches **~41.0 FPS** (`24.42 ms`) without needing a second buffer, cutting CPU active duty to **4.1%** at a 30 FPS cap, avoiding external PSRAM bus power, and keeping memory usage realistic for a future STM32 port.
