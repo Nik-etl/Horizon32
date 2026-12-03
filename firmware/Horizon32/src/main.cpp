@@ -207,9 +207,80 @@ void initLCD() {
 //  PFD DRAWING LOGIC (Horizon, Bank Scale & Aircraft Symbol)
 //-----------------------------
 
-//-----------------------------
-//  PFD DRAWING LOGIC (Step 1: Horizon, Bank Scale & Aircraft Symbol)
-//-----------------------------
+void drawPitchLadder(const AttitudeData& attitude) {
+  constexpr float CX         = 120.0f;
+  constexpr float CY         = 120.0f;
+  constexpr float PX_PER_DEG = 3.2f; // Matches 183.35 px/rad
+
+  float pitchDeg = attitude.pitch * 57.29578f;
+
+  // Same basis vectors as the horizon
+  float ux =  cosf(attitude.roll); // Right along horizon
+  float uy = -sinf(attitude.roll);
+  float vx =  sinf(attitude.roll); // Down toward earth
+  float vy =  cosf(attitude.roll);
+
+  // Clip ladder lines to the central PFD window so they never overlap the bank arc
+  sprite.setClipRect(38, 42, 164, 158);
+  sprite.setTextSize(1);
+  sprite.setTextColor(TFT_WHITE);
+
+  // Only iterate over rungs within +/- 25 deg of current pitch (infinite scroll)
+  int centerDeg = ((int)roundf(pitchDeg / 5.0f)) * 5;
+  int minDeg    = max(-90, centerDeg - 25);
+  int maxDeg    = min( 90, centerDeg + 25);
+
+  for (int deg = minDeg; deg <= maxDeg; deg += 5) {
+    if (deg == 0) continue; // 0 deg is the main white horizon line
+
+    // Distance along 'v' from screen center (positive = down, negative = up)
+    float offsetPx = (pitchDeg - (float)deg) * PX_PER_DEG;
+    float rx = CX + vx * offsetPx;
+    float ry = CY + vy * offsetPx;
+
+    bool isMajor = (deg % 10 == 0);
+    float halfW  = isMajor ? 26.0f : 13.0f;
+
+    float xL = rx - ux * halfW, yL = ry - uy * halfW;
+    float xR = rx + ux * halfW, yR = ry + uy * halfW;
+
+    // Main pitch bar
+    sprite.drawLine((int)xL, (int)yL, (int)xR, (int)yR, TFT_WHITE);
+
+    if (isMajor) {
+      // Small vertical end-caps pointing back toward the horizon
+      float capDir = (deg > 0) ? 4.0f : -4.0f;
+      sprite.drawLine((int)xL, (int)yL, (int)(xL + vx * capDir), (int)(yL + vy * capDir), TFT_WHITE);
+      sprite.drawLine((int)xR, (int)yR, (int)(xR + vx * capDir), (int)(yR + vy * capDir), TFT_WHITE);
+
+      // Pitch degree numbers flanking both ends of the 10-deg rung
+      char lbl[4];
+      snprintf(lbl, sizeof(lbl), "%d", abs(deg));
+
+      int lxTxt = (int)(rx - ux * (halfW + 11.0f)) - 6;
+      int lyTxt = (int)(ry - uy * (halfW + 11.0f)) - 4;
+      sprite.setCursor(lxTxt, lyTxt);
+      sprite.print(lbl);
+
+      int rxTxt = (int)(rx + ux * (halfW + 11.0f)) - 6;
+      int ryTxt = (int)(ry + uy * (halfW + 11.0f)) - 4;
+      sprite.setCursor(rxTxt, ryTxt);
+      sprite.print(lbl);
+    }
+
+    // Extreme-pitch red recovery chevrons at +/- 30, 50, 70 deg pointing to horizon
+    if (abs(deg) >= 30 && (abs(deg) % 20 == 10)) {
+      float chevDir = (deg > 0) ? 10.0f : -10.0f;
+      float tipX = rx + vx * chevDir;
+      float tipY = ry + vy * chevDir;
+      sprite.drawLine((int)(rx - ux * 16.0f), (int)(ry - uy * 16.0f), (int)tipX, (int)tipY, TFT_RED);
+      sprite.drawLine((int)(rx + ux * 16.0f), (int)(ry + uy * 16.0f), (int)tipX, (int)tipY, TFT_RED);
+    }
+  }
+
+  sprite.clearClipRect(); // Always restore full-screen drawing afterward!
+}
+
 void draw_to_ram(const AttitudeData& attitude) {
   if (attitude.isCalibrating) {
     sprite.fillSprite(TFT_BLACK);
@@ -253,6 +324,8 @@ void draw_to_ram(const AttitudeData& attitude) {
   sprite.fillTriangle(x0, y0, x1, y1, x2, y2, EARTH_COLOR);
   sprite.fillTriangle(x0, y0, x2, y2, x3, y3, EARTH_COLOR);
   sprite.drawLine(x0, y0, x1, y1, TFT_WHITE);
+
+  drawPitchLadder(attitude);
 
   // 3. Top Bank Angle Scale (Fixed ticks at 0, 10, 20, 30, 45, 60 deg)
   constexpr float ARC_R = 104.0f;
@@ -296,91 +369,6 @@ void draw_to_ram(const AttitudeData& attitude) {
   sprite.fillRect(118, 118, 5, 5, AMBER_COLOR);
 }
  
-void draw_to_ram(const AttitudeData& attitude) {
-  if (attitude.isCalibrating) {
-    sprite.fillSprite(TFT_BLACK);
-    sprite.setTextColor(TFT_YELLOW);
-    sprite.setTextSize(2);
-    sprite.setCursor(36, 110);
-    sprite.print("CALIBRATING...");
-    return;
-  }
-
-  // Authentic PFD colors (Garmin / Boeing style)
-  const uint16_t SKY_COLOR   = sprite.color565(0, 115, 205);
-  const uint16_t EARTH_COLOR = sprite.color565(130, 72, 28);
-  const uint16_t AMBER_COLOR = sprite.color565(255, 190, 0);
-
-  constexpr float CX = 120.0f;
-  constexpr float CY = 120.0f;
-  constexpr float PX_PER_RAD = 183.35f; // ~3.2 px per degree of pitch
-
-  // 1. Sky background
-  sprite.fillSprite(SKY_COLOR);
-
-  // 2. Rotating & pitching Earth polygon
-  float pitchPx = attitude.pitch * PX_PER_RAD;
-  float ux =  cosf(attitude.roll); // Horizon right unit vector
-  float uy = -sinf(attitude.roll);
-  float vx =  sinf(attitude.roll); // Down-toward-earth unit vector
-  float vy =  cosf(attitude.roll);
-
-  float hx = CX + vx * pitchPx;
-  float hy = CY + vy * pitchPx;
-
-  constexpr float W = 260.0f;
-  constexpr float D = 360.0f;
-
-  int x0 = (int)(hx - ux * W), y0 = (int)(hy - uy * W);
-  int x1 = (int)(hx + ux * W), y1 = (int)(hy + uy * W);
-  int x2 = (int)(x1 + vx * D), y2 = (int)(y1 + vy * D);
-  int x3 = (int)(x0 + vx * D), y3 = (int)(y0 + vy * D);
-
-  sprite.fillTriangle(x0, y0, x1, y1, x2, y2, EARTH_COLOR);
-  sprite.fillTriangle(x0, y0, x2, y2, x3, y3, EARTH_COLOR);
-  sprite.drawLine(x0, y0, x1, y1, TFT_WHITE);
-
-  // 3. Top Bank Angle Scale (Fixed ticks at 0, 10, 20, 30, 45, 60 deg)
-  constexpr float ARC_R = 104.0f;
-  const int bankTicks[] = { -60, -45, -30, -20, -10, 10, 20, 30, 45, 60 };
-  for (int deg : bankTicks) {
-    float rad = (-90.0f + deg) * 0.01745329f;
-    float ca = cosf(rad), sa = sinf(rad);
-    int len = (abs(deg) == 30 || abs(deg) == 60) ? 9 : 5;
-    sprite.drawLine((int)(CX + ca * ARC_R), (int)(CY + sa * ARC_R),
-                    (int)(CX + ca * (ARC_R - len)), (int)(CY + sa * (ARC_R - len)), TFT_WHITE);
-  }
-  // Fixed 0-degree top index triangle
-  sprite.fillTriangle(120, (int)(CY - ARC_R + 1), 115, (int)(CY - ARC_R - 6), 125, (int)(CY - ARC_R - 6), TFT_WHITE);
-
-  // 4. Moving Bank Pointer Triangle (rotates with roll)
-  float pRad = -1.5707963f + attitude.roll;
-  float px = cosf(pRad), py = sinf(pRad);
-  float tx = -py,        ty = px;
-
-  float tipR  = ARC_R - 2.0f;
-  float baseR = ARC_R - 10.0f;
-  sprite.fillTriangle(
-    (int)(CX + px * tipR),              (int)(CY + py * tipR),
-    (int)(CX + px * baseR - tx * 5.0f), (int)(CY + py * baseR - ty * 5.0f),
-    (int)(CX + px * baseR + tx * 5.0f), (int)(CY + py * baseR + ty * 5.0f),
-    TFT_WHITE
-  );
-
-  // 5. Fixed Aircraft Reference Symbol (black-outlined amber wings + center dot)
-  sprite.fillRect(66, 118, 30, 5, TFT_BLACK);
-  sprite.fillRect(91, 118, 5, 11, TFT_BLACK);
-  sprite.fillRect(67, 119, 28, 3, AMBER_COLOR);
-  sprite.fillRect(92, 119, 3, 9, AMBER_COLOR);
-
-  sprite.fillRect(144, 118, 30, 5, TFT_BLACK);
-  sprite.fillRect(144, 118, 5, 11, TFT_BLACK);
-  sprite.fillRect(145, 119, 28, 3, AMBER_COLOR);
-  sprite.fillRect(145, 119, 3, 9, AMBER_COLOR);
-
-  sprite.fillRect(117, 117, 7, 7, TFT_BLACK);
-  sprite.fillRect(118, 118, 5, 5, AMBER_COLOR);
-}
 
 //-----------------------------
 //   ISR
