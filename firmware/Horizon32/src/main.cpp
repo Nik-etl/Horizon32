@@ -1,7 +1,10 @@
 #include <Arduino.h>
 #include <Adafruit_MPU6050.h>
 #include <Wire.h>
-#include <DisplayConfig.h>
+#include <LovyanGFX.hpp>
+#include <driver/spi_master.h>
+#include <driver/gpio.h>
+#include <esp_heap_caps.h>
 
 /*
 TODO 
@@ -20,13 +23,23 @@ NOT IN ORDER
 // --- HARDWARE & CONFIGS ---
 Adafruit_MPU6050 mpu;
 
-LGFX lcd;
-LGFX_Sprite sprite(&lcd);
+// Display (ST7789 240x240 on SPI2)
+spi_device_handle_t spi;
+LGFX_Sprite sprite; // Off-screen SRAM canvas only
+uint16_t* frameBuffer = nullptr;
+
+constexpr uint8_t LCD_CS_PIN   = 10;
+constexpr uint8_t LCD_MOSI_PIN = 11;
+constexpr uint8_t LCD_SCK_PIN  = 12;
+constexpr uint8_t LCD_DC_PIN   = 13;
+constexpr uint8_t LCD_BL_PIN   = 14;
+
+// IMU and Button
 
 constexpr uint8_t SDA_PIN = 8; //blue
 constexpr uint8_t SCL_PIN = 9; //yellow
 constexpr uint8_t BUTTON_PIN = 42;
-constexpr unsigned long I2C_FREQUENCY = 400000; //I2C configured to 400KHz (Fast mode)
+constexpr unsigned long I2C_FREQUENCY = 400000; //400KHz (Fast mode)
 
 // --- FreeRTOS Handles ---
 QueueHandle_t sensorMailbox;
@@ -49,12 +62,97 @@ void sensorTask(void *pvParameters);
 void displayTask(void *pvParameters);
 void buttonTask(void *pvParameters);
 
-// filter stuff
-// const int NUM_SAMPLES = 10; 
-// const int NUM_AXES = 3;
 
-// constexpr uint8_t MPU_address = 0x68;
-// constexpr uint8_t OLED_address = 0x3c;
+
+//-----------------------------
+//  LCD & SPI DMA HELPERS
+//-----------------------------
+void IRAM_ATTR lcd_pre_cb(spi_transaction_t *t) {
+  gpio_set_level((gpio_num_t)LCD_DC_PIN, (int)(intptr_t)t->user);
+}
+
+void sendCmd(uint8_t cmd) {
+  spi_transaction_t t = {};
+  t.length    = 8;
+  t.tx_buffer = &cmd;
+  t.user      = (void*)0; // DC = 0 (Command)
+  spi_device_polling_transmit(spi, &t);
+}
+
+void sendData(const uint8_t *data, int len) {
+  if (len == 0) return;
+  spi_transaction_t t = {};
+  t.length    = len * 8;
+  t.tx_buffer = data;
+  t.user      = (void*)1; // DC = 1 (Data)
+  spi_device_polling_transmit(spi, &t);
+}
+
+void setBacklightPercent(uint8_t percent) {
+  if (percent > 100) percent = 100;
+  uint32_t duty = (255 * percent) / 100;
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  ledcWrite(LCD_BL_PIN, duty);
+#else
+  ledcWrite(0, duty);
+#endif
+}
+
+void initLCD() {
+  // 1. PWM Backlight (5 kHz, 60% duty saves ~15-20 mA)
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  ledcAttach(LCD_BL_PIN, 5000, 8);
+#else
+  ledcSetup(0, 5000, 8);
+  ledcAttachPin(LCD_BL_PIN, 0);
+#endif
+  setBacklightPercent(60);
+
+  // 2. SPI2 Bus + GDMA (32 KB max per strip on ESP32-S3)
+  gpio_set_direction((gpio_num_t)LCD_DC_PIN, GPIO_MODE_OUTPUT);
+
+  spi_bus_config_t buscfg = {};
+  buscfg.mosi_io_num     = LCD_MOSI_PIN;
+  buscfg.miso_io_num     = -1;
+  buscfg.sclk_io_num     = LCD_SCK_PIN;
+  buscfg.quadwp_io_num   = -1;
+  buscfg.quadhd_io_num   = -1;
+  buscfg.max_transfer_sz = 32768;
+
+  spi_device_interface_config_t devcfg = {};
+  devcfg.clock_speed_hz = 40 * 1000 * 1000;
+  devcfg.mode           = 0;
+  devcfg.spics_io_num   = LCD_CS_PIN;
+  devcfg.queue_size     = 4; // 4 x 60-row strips per frame
+  devcfg.pre_cb         = lcd_pre_cb;
+
+  ESP_ERROR_CHECK(spi_bus_initialize(SPI2_HOST, &buscfg, SPI_DMA_CH_AUTO));
+  ESP_ERROR_CHECK(spi_bus_add_device(SPI2_HOST, &devcfg, &spi));
+
+  // 3. ST7789 Init Sequence
+  sendCmd(0x01); delay(150); // Software Reset
+  sendCmd(0x11); delay(120); // Sleep Out
+  sendCmd(0x3A); uint8_t colmod = 0x55; sendData(&colmod, 1); // RGB565
+  sendCmd(0x36); uint8_t madctl = 0x00; sendData(&madctl, 1); // Orientation
+  sendCmd(0x21); // Inversion ON (IPS panel)
+
+  uint8_t win[] = { 0x00, 0x00, 0x00, 239 };
+  sendCmd(0x2A); sendData(win, 4);
+  sendCmd(0x2B); sendData(win, 4);
+  sendCmd(0x29); delay(20);  // Display ON
+
+  // 4. Allocate 1x 115.2 KB Internal SRAM Framebuffer (64-byte aligned)
+  frameBuffer = (uint16_t*)heap_caps_aligned_alloc(
+      64, 240 * 240 * 2, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+  if (!frameBuffer) {
+    Serial.println("FATAL: Failed to allocate SRAM framebuffer!");
+    while (true) delay(1000);
+  }
+
+  sprite.setColorDepth(16);
+  sprite.setSwapBytes(true); // Store pixels in SPI big-endian byte order
+  sprite.setBuffer(frameBuffer, 240, 240, 16);
+}
 
 //-----------------------------
 //  DRAWING LOGIC (Graphics Mode)
@@ -88,8 +186,12 @@ void setup() {
   
   // 1. Init I2C Hardware
   Wire.begin(SDA_PIN, SCL_PIN); 
+  // 1. Init I2C & LCD Hardware
+  Wire.begin(SDA_PIN, SCL_PIN);
+  Wire.setClock(I2C_FREQUENCY);
+  initLCD();
 
-    Serial.printf("PSRAM size: %u bytes\n", ESP.getPsramSize());
+  Serial.printf("PSRAM size: %u bytes\n", ESP.getPsramSize());
 
   if (!mpu.begin()) {
     Serial.println("MPU-6050 not found — run the I2C scanner first.");
