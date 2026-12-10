@@ -1,5 +1,12 @@
 // =========================================================
-// STAGE 4 (v7): CESSNA 172 ENCLOSURE (XIAO ESP32-S3 + LIPO)
+// STAGE 4 (v8): CESSNA 172 ENCLOSURE (XIAO ESP32-S3 + LIPO)
+// Changes vs v7 (v8, flush USB-C):
+//   - The nose now has a FLAT VERTICAL FACE only 2 mm in front of the XIAO's USB-C mouth
+//     (nose_face). No collar, no long tunnel: the 12 x 6.5 mm opening goes through the 2 mm
+//     wall and the plug seats at the surface. The XIAO has not moved.
+//   - Nose profile/plan shortened to match (body ends at y = nose_face = ~90.1 mm).
+//   - The wall in front of the board is the cable-pull stop (0.4 mm gap); the old front
+//     stop lugs and collar are removed.  usb_mouth = board edge + 1.527 mm (measured).
 // Changes vs v6 (v7):
 //   - Battery sits on double-sided tape: tape_t (default 1.5 mm) lifts the cell, so the
 //     lips, bay height, lead slot and ghost cell all follow tape_t. Change tape_t only.
@@ -92,10 +99,10 @@ xiao_rail_w = 2.6;
 inner_l = xiao_y + xiao_l + 1.3;               // 89.0
 usb_plug_w = 12.0;                             // [A3]
 usb_plug_h = 6.5;
-usb_col_wall = 2.1;
+usb_protrude = 1.527;                          // connector mouth past PCB edge (measured)
+usb_gap = 0.4;                                 // board edge -> inner nose wall
+nose_face = xiao_y + xiao_l + usb_gap + wall;  // outer flat nose face, ~90.1
 usb_cz = xiao_z + 2.6;                         // [A4] connector centre height
-usb_col_y0 = 91.0;
-usb_col_y1 = 100.0;
 
 // --- 4. MPU-6050 ---
 mpu_l = 25.5;
@@ -203,7 +210,7 @@ module bay_lip(side, yc) {
 }
 
 // =========================================================
-// XIAO POCKET: guides, rails, rear stops, front stops
+// XIAO POCKET: guides, rails, rear stops (front stop = nose wall)
 // =========================================================
 module xiao_pocket() {
     for (sx = [-1, 1]) {
@@ -216,39 +223,22 @@ module xiao_pocket() {
         // rear stop lugs: take USB insertion force, leave centre gap for battery wires
         translate([sx > 0 ? 5.5 : -9.25, bay_end_y - 0.1, -0.1])
             cube([3.75, (xiao_y - 0.3) - (bay_end_y - 0.1), 3.6]);
-        // front stop lugs: take cable pull force, sit outside the 14 mm USB tunnel
-        translate([sx * 8.3 - 0.95, 0, 0])
-            rotate([90, 0, 90])
-                linear_extrude(height = 1.9)
-                    polygon([
-                        [xiao_y + xiao_l + 0.3, -0.1],
-                        [xiao_y + xiao_l + 0.3, 3.5],
-                        [94.5, 3.5],
-                        [91.5, -0.1]
-                    ]);
     }
-}
-
-module usb_collar_add() {
-    translate([0, usb_col_y0, usb_cz - (usb_plug_h + 2*usb_col_wall)/2])
-        usbc_pill_cutout(w = usb_plug_w + 2*usb_col_wall,
-                         h = usb_plug_h + 2*usb_col_wall,
-                         depth = usb_col_y1 - usb_col_y0);
 }
 
 module usb_tunnel_cut() {
     translate([0, xiao_y + xiao_l + 0.3, usb_cz - usb_plug_h/2])
-        usbc_pill_cutout(w = usb_plug_w, h = usb_plug_h, depth = 20);
+        usbc_pill_cutout(w = usb_plug_w, h = usb_plug_h, depth = 6);
 }
 
 // =========================================================
 // FUSELAGE SHAPING (rounded chines, tapered plan, softened side corners)
 // =========================================================
 chine_r   = 6.0;     // outer belly radius
-taper_y   = 68.0;    // plan taper starts here (end of the roof cap)
-nose_cx   = 7.0;     // nose circle centres (x = +/- this)
-nose_cy   = 93.0;
-nose_r    = 5.0;
+taper_y   = 72.0;    // plan taper starts here (end of the roof cap)
+nose_cx   = 8.0;     // nose circle centres (x = +/- this)
+nose_r    = 6.0;
+nose_cy   = nose_face - nose_r;
 rear_r    = 3.0;     // rear vertical corner radius
 side_r    = 2.5;     // side-profile corner softening
 
@@ -319,12 +309,12 @@ module shell_inner() {
 module fuselage_side_2d() {
     polygon([
         [-wall, -wall],
-        [inner_l + 2, -wall],
-        [inner_l + 8, 4],
-        [inner_l + 9, 15],
-        [inner_l + 4, 22],
-        [inner_l - 12, 24],
-        [inner_l - 22, inner_h],
+        [nose_face - 1.5, -wall],        // small chin chamfer
+        [nose_face, -0.5],
+        [nose_face, 11],                 // flat vertical nose face (USB-C goes through here)
+        [nose_face - 3.0, 17.5],         // upper cowling
+        [inner_l - 12, 24],              // base of windshield
+        [inner_l - 22, inner_h],         // top of windshield
         [-wall, inner_h]
     ]);
 }
@@ -415,7 +405,6 @@ module main_fuselage() {
                 bay_lip(sx, bay_center_y + dy);
 
             xiao_pocket();
-            usb_collar_add();
             port_controls_add();
 
             // Corner M2.5 bosses for roof cap
