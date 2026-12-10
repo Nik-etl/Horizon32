@@ -1,5 +1,8 @@
 // =========================================================
-// STAGE 4 (v8): CESSNA 172 ENCLOSURE (XIAO ESP32-S3 + LIPO)
+// STAGE 4 (v9): CESSNA 172 ENCLOSURE (XIAO ESP32-S3 + LIPO)
+// Changes vs v8 (v9): XIAO numbers from the user's own measurements:
+//   mouth 1.527 mm past PCB edge (datasheet says 1.80 incl. a 0.273 mm offset), USB-C bottom
+//   1.4 mm above PCB bottom, PCB 1.25 mm thick. USB centre moved 4.1 -> 4.53 mm above floor.
 // Changes vs v7 (v8, flush USB-C):
 //   - The nose now has a FLAT VERTICAL FACE only 2 mm in front of the XIAO's USB-C mouth
 //     (nose_face). No collar, no long tunnel: the 12 x 6.5 mm opening goes through the 2 mm
@@ -99,10 +102,13 @@ xiao_rail_w = 2.6;
 inner_l = xiao_y + xiao_l + 1.3;               // 89.0
 usb_plug_w = 12.0;                             // [A3]
 usb_plug_h = 6.5;
-usb_protrude = 1.527;                          // connector mouth past PCB edge (measured)
+usb_protrude = 1.527;                          // mouth past PCB edge (measured; datasheet 1.80 less 0.273 offset)
 usb_gap = 0.4;                                 // board edge -> inner nose wall
 nose_face = xiao_y + xiao_l + usb_gap + wall;  // outer flat nose face, ~90.1
-usb_cz = xiao_z + 2.6;                         // [A4] connector centre height
+usb_conn_bottom = 1.4;                         // measured: USB-C bottom above PCB bottom
+usb_conn_h = 3.26;                             // [A4] typical receptacle height (not measured!)
+pcb_t = 1.25;                                  // measured PCB thickness
+usb_cz = xiao_z + usb_conn_bottom + usb_conn_h/2;   // = 4.53
 
 // --- 4. MPU-6050 ---
 mpu_l = 25.5;
@@ -586,7 +592,7 @@ if (mode == "preview") {
 // [A1] LCD chamfer 1.5 mm on sides/bottom of the rear window.
 // [A2] LiPo leads leave the nose-end edge, centred, within a 10 mm wide slot; lead length >= 25 mm.
 // [A3] USB cable plug overmould <= 12 x 6.5 mm (measure yours; typical 10-12 x 5-7).
-// [A4] XIAO USB-C centre is 2.6 mm above the board bottom.
+// [A4] USB-C bottom is 1.4 mm above the PCB bottom (measured); receptacle height 3.26 mm is a typical-part ASSUMPTION - verify.
 // [A5] XIAO battery pads sit in the open centre (13 mm wide) between the rails - verify with the real board.
 // [A7] Double-sided tape 1.5 mm under the LiPo (set tape_t; lips/bay/slot follow).
 // [A6] 36 mm LiPo length includes any protection board / tape at the lead end.
