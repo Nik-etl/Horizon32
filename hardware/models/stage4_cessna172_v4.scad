@@ -1,56 +1,8 @@
-// =========================================================
-// STAGE 4 (v10): CESSNA 172 ENCLOSURE (XIAO ESP32-S3 + LIPO)
-// Changes vs v9 (v10):
-//   - Battery lead slot is lower AND taller (z 1.0..4.9) so the leads can drop to the floor.
-//   - Floor wire trench (1 mm deep, 10.8 mm wide) from the battery slot under the XIAO, plus a
-//     solder pocket under the BAT pads (datasheet: pads 8.3-10.2 mm back from the USB edge,
-//     4.4 mm off-centre), so wires + solder blobs don't lift the board off its rails.
-//   - XIAO keepers: two small tongues from the nose wall hook over the board's front corners
-//     (hold the front edge down, resist cable pull). Rear edge: dab of silicone / hot-melt.
-//     Assembly: slip the front edge under the tongues with the rear raised, then lower it.
-// Changes vs v8 (v9): XIAO numbers from the user's own measurements:
-//   mouth 1.527 mm past PCB edge (datasheet says 1.80 incl. a 0.273 mm offset), USB-C bottom
-//   1.4 mm above PCB bottom, PCB 1.25 mm thick. USB centre moved 4.1 -> 4.53 mm above floor.
-// Changes vs v7 (v8, flush USB-C):
-//   - The nose now has a FLAT VERTICAL FACE only 2 mm in front of the XIAO's USB-C mouth
-//     (nose_face). No collar, no long tunnel: the 12 x 6.5 mm opening goes through the 2 mm
-//     wall and the plug seats at the surface. The XIAO has not moved.
-//   - Nose profile/plan shortened to match (body ends at y = nose_face = ~90.1 mm).
-//   - The wall in front of the board is the cable-pull stop (0.4 mm gap); the old front
-//     stop lugs and collar are removed.  usb_mouth = board edge + 1.527 mm (measured).
-// Changes vs v6 (v7):
-//   - Battery sits on double-sided tape: tape_t (default 1.5 mm) lifts the cell, so the
-//     lips, bay height, lead slot and ghost cell all follow tape_t. Change tape_t only.
-// Changes vs v5 (v6, less boxy fuselage):
-//   - Bottom chines rounded (r=6 outside / r=4 inside) so the belly isn't a sharp box edge.
-//   - Plan view tapers from y=68 into a rounded nose; rear vertical corners rounded (r=3).
-//   - Side profile: convex corners rounded (r=2.5) except the roof line, which stays crisp
-//     where the roof cap seats.  Roof-cap deck gets matching rounded rear corners.
-//   - Wall stays >= ~1.8 mm everywhere; internals/pockets are unchanged.
-// Changes vs v4 (v5):
-//   - USB-C tunnel 14 x 8 -> 12 x 6.5 mm (set usb_plug_w / usb_plug_h to your cable).
-//   - Battery lips: port side = hook (45 deg underside, tight to the cell top);
-//     starboard side = flipped: flat underside + 45 deg ramp on top so the cell's
-//     second edge presses in. Lips now sit ~0.1-0.3 mm above the cell, not 1.5 mm.
-//   - Wings: real airfoil curve (round nose, flat bottom), leading edge kept nearly
-//     straight on the tapered outer panel, rounded tip cap. Root is unchanged, so it
-//     still matches the roof-cap carry-through exactly.
-// Changes vs v3 (carried over from v4):
-//   - Battery: strap slots removed. Two retaining lips per long wall (45 deg
-//     underside = no supports) + closed wire slot at nose end. Use foam tape on floor.
-//   - XIAO: sits on 2 side rails (1.5 mm) so battery solder joints/wires fit under it;
-//     rear stop lugs (USB insertion force) + front stop lugs (cable pull force).
-//   - USB-C: 14 x 8 mm tunnel + 3 mm protruding collar, prints flat on the bed.
-//   - LCD window: 45 deg chamfer on outer edge (hides the ~2 mm crevice).
-//   - Roof cap: 2 mm deck + airfoil carry-through that matches wing root exactly.
-//     Screws go through the 2 mm deck only (M2.5x6 -> 4 mm thread engagement).
-//   - Wings: flat bottom incl. tongue, print lying flat. Spar 12 x 4 mm (was 14).
-// ASSUMPTIONS are marked [A#] and listed at the bottom of the file.
-// =========================================================
-$fn = 32;
 
 // "preview" | "export_fuselage" | "export_roof_cap" | "export_wing_left" | "export_wing_right"
-mode = "export_roof_cap";
+// | "export_mpu_spacers"
+mode = "export_mpu_spacers";
+$fn = (mode == "preview") ? 32 : 64;
 
 // --- MASTER DIMENSIONS & TOLERANCES ---
 wall = 2.0;
@@ -93,7 +45,7 @@ bay_end_y = lipo_bay_y + lipo_bay_l + bay_wall;                 // 65.2
 lip_ov = 1.2;        // lip overhang past bay wall (0.8 mm over the cell edge)
 lip_z0 = cell_top - 0.1;       // hook lip underside at wall; rises 45 deg inward
 lip_flat_z = cell_top + 0.4;   // ramp-lip flat underside (~0.4 mm air over the cell)
-bay_h = lip_flat_z + 1.6;      // wall top = ramp finishes at 45 deg (8.3 mm with default tape)
+bay_h = lip_flat_z + 1.6;   // ramp: 0.8 tip + 0.8 rise      // wall top = ramp finishes at 45 deg (8.3 mm with default tape)
 lip_len = 8.0;
 lip_dy = 8.0;        // lips at bay centre +/- this
 slot_w = 10.0;       // [A2] lead slot, centred on nose end of bay
@@ -114,9 +66,10 @@ usb_protrude = 1.527;                          // mouth past PCB edge (measured;
 usb_gap = 0.4;                                 // board edge -> inner nose wall
 nose_face = xiao_y + xiao_l + usb_gap + wall;  // outer flat nose face, ~90.1
 usb_conn_bottom = 1.4;                         // measured: USB-C bottom above PCB bottom
-usb_conn_h = 3.26;                             // [A4] typical receptacle height (not measured!)
+usb_conn_h = 3.16;                             // measured from the XIAO STEP model (shell bottom -> top)
 pcb_t = 1.25;                                  // measured PCB thickness
-usb_cz = xiao_z + usb_conn_bottom + usb_conn_h/2;   // = 4.53
+keeper_gap = 0.30;                             // air between PCB top and keeper tongue (sag allowance)
+usb_cz = xiao_z + usb_conn_bottom + usb_conn_h/2;   // = 4.48
 
 // --- 4. MPU-6050 ---
 mpu_l = 25.5;
@@ -124,7 +77,10 @@ mpu_w = 17.9;
 mpu_hole_dx = 12.1;
 mpu_hole_dy = 20.5;
 mpu_standoff_h = 3.0;
-mpu_center_y = 45.0;
+mpu_center_y = 48.5;     // holes at y 38.25 / 58.75 - both clear of the spar slot (43.65..56.35)
+spacer_d = 5.0;
+mpu_tap_depth = 4.0;     // blind tap hole into the roof cap. M2.5 x 8: 8 - 1.6 PCB - 3.0 spacer
+                         // = 3.4 mm thread; >= 3.0 mm plastic left above the front pair.
 
 // --- 5. Button & slide switch (port wall) ---
 btn_w = 6.0;  btn_l = 6.0;  btn_body_h = 2.75;
@@ -159,6 +115,19 @@ module usbc_pill_cutout(w = 10.0, h = 4.5, depth = 14.0) {
             translate([sx * (w/2 - r), 0, r])
                 rotate([-90, 0, 0])
                     cylinder(r = r, h = depth);
+    }
+}
+
+// Circle with a 45 deg "roof" pointing down, cut off at the circle's bottom, so it never
+// extends past the original cylinder (no new clash risk) and has no underside steeper than 45 deg
+// except a ~2 mm flat at the very bottom.
+module teardrop_2d(r) {
+    intersection() {
+        hull() {
+            circle(r = r);
+            polygon([[-r/sqrt(2), -r/sqrt(2)], [r/sqrt(2), -r/sqrt(2)], [0, -r*sqrt(2)]]);
+        }
+        square([2*r, 2*r], center = true);
     }
 }
 
@@ -214,8 +183,8 @@ module bay_lip(side, yc) {
            [x0 + side*0.3, bay_h]]
         : [[x0 + side*0.3, lip_flat_z],
            [x0 - side*lip_ov, lip_flat_z],
-           [x0 - side*lip_ov, lip_flat_z + 0.6],
-           [x0 - side*(lip_ov - 1.0), bay_h],
+           [x0 - side*lip_ov, lip_flat_z + 0.8],
+           [x0 - side*(lip_ov - 0.8), bay_h],
            [x0 + side*0.3, bay_h]];
     translate([0, yc + lip_len/2, 0])
         rotate([90, 0, 0])
@@ -235,7 +204,7 @@ module xiao_pocket() {
         translate([sx > 0 ? xiao_w/2 + tol - xiao_rail_w : -(xiao_w/2 + tol), xiao_y, -0.1])
             cube([xiao_rail_w, xiao_l, xiao_z + 0.1]);
         // front keeper tongue: hooks over the board's front corner (clear of BOOT/RESET and USB)
-        translate([sx > 0 ? 7.0 : -8.7, nose_face - wall - 1.4, xiao_z + pcb_t + 0.15])
+        translate([sx > 0 ? 7.0 : -8.7, nose_face - wall - 1.4, xiao_z + pcb_t + keeper_gap])
             cube([1.7, 1.6, 1.2]);
         // rear stop lugs: take USB insertion force, leave centre gap for battery wires
         translate([sx > 0 ? 5.5 : -9.25, bay_end_y - 0.1, -0.1])
@@ -263,6 +232,9 @@ module section_outer_2d() {          // X-Z cross-section (extruded along Y)
     hull() {
         for (sx = [-1, 1]) translate([sx*(outer_w/2 - chine_r), -wall + chine_r]) circle(r = chine_r);
         translate([-outer_w/2, 4]) square([outer_w, 60]);
+        // 45 deg bed chamfer, tangent to the chine at its 45 deg point -> no steep overhang at the bed
+        hw = outer_w/2 - chine_r*(2 - sqrt(2));   // 14.49 mm
+        translate([-hw, -wall]) square([2*hw, 0.01]);
     }
 }
 module section_inner_2d() {
@@ -307,8 +279,16 @@ module shell_outer() {
         extrude_plan() plan_outer_2d();
     }
 }
+// Cavity may not rise above this line. Sloped part = inner face of the windshield wall (60 deg),
+// continued down to z = 9; from there to the nose wall the ceiling is a short (~5 mm) flat bridge.
+module printable_ceiling_2d() {   // (y, z) plane
+    z_end = 9.0;
+    y_end = 67 + (37.5 - z_end) / 1.76;
+    polygon([[-10, -10], [120, -10], [120, z_end], [y_end, z_end], [67, 37.5], [67, 70], [-10, 70]]);
+}
 module shell_inner() {
     intersection() {
+        translate([-60, 0, 0]) rotate([90, 0, 90]) linear_extrude(height = 120) printable_ceiling_2d();
         translate([-inner_w/2, 0, 0]) rotate([90, 0, 90])
             linear_extrude(height = inner_w)
                 union() {
@@ -343,6 +323,12 @@ module fuselage_inner_2d() {
 // =========================================================
 // PORT CONTROLS (unchanged from v3)
 // =========================================================
+// 45 deg wedge under a wall-mounted housing (port wall, x = -inner_w/2), so it prints unsupported
+module housing_wedge(y0, len, zb, xend) {
+    translate([0, y0 + len, 0]) rotate([90, 0, 0]) linear_extrude(height = len)
+        polygon([[-inner_w/2 - 0.5, zb + 0.01], [xend, zb + 0.01], [-inner_w/2 - 0.5, zb - (xend + inner_w/2 + 0.5)]]);
+}
+
 module port_controls_add() {
     floor_t = 1.5;
     cradle = 2.0;
@@ -358,6 +344,11 @@ module port_controls_add() {
         translate([sw_y_pos - sl/2, -sw/2, 0])
             cube([sl, sw, sw_h + floor_t]);
     }
+    // gussets (world coordinates)
+    bl_ = btn_l + 2*body_tol + 2*cradle;  bw_ = btn_w + 2*body_tol + 2*cradle;
+    sl_ = sw_l + 2*body_tol + 2*cradle;   sw_ = sw_w + 2*body_tol + 2*cradle;
+    housing_wedge(btn_y_pos - bw_/2, bw_, ctrl_z_pos - bl_/2, -outer_w/2 + btn_body_h + 1.5);
+    housing_wedge(sw_y_pos - sl_/2, sl_, ctrl_z_pos - sw_/2, -outer_w/2 + sw_h + 1.5);
 }
 
 module port_controls_cut() {
@@ -412,9 +403,10 @@ module main_fuselage() {
             for (sx = [-1, 1]) {
                 translate([sx > 0 ? lcd_pcb_w/2 + tol : -(inner_w/2 + 0.1), -0.1, 0])
                     cube([inner_w/2 + 0.1 - (lcd_pcb_w/2 + tol), lcd_pcb_back_y + 1.6, inner_h - 1]);
-                translate([sx * (lcd_hole_dx/2), -0.1, lcd_hole_z_off])
-                    rotate([-90, 0, 0])
-                        cylinder(d = 5.0, h = lcd_pcb_back_y - 1.6 + 0.1);
+                translate([sx * (lcd_hole_dx/2), -0.1 + (lcd_pcb_back_y - 1.6 + 0.1), lcd_hole_z_off])
+                    rotate([90, 0, 0])
+                        linear_extrude(height = lcd_pcb_back_y - 1.6 + 0.1)
+                            teardrop_2d(2.5);
             }
 
             rounded_battery_bay();
@@ -431,6 +423,11 @@ module main_fuselage() {
                 // web fusing the boss into the side wall (y=60 bosses were floating in v3)
                 translate([sx > 0 ? screw_x : -(inner_w/2 + 0.5), sy - 3.0, inner_h - 8.0])
                     cube([inner_w/2 + 0.5 - screw_x, 6.0, 8.0]);
+                // 45 deg gusset under the boss/web
+                translate([0, sy + 3.0, 0]) rotate([90, 0, 0]) linear_extrude(height = 6.0)
+                    polygon(sx > 0
+                        ? [[inner_w/2 + 0.5, inner_h - 8.0 + 0.01], [screw_x - 3.0, inner_h - 8.0 + 0.01], [inner_w/2 + 0.5, inner_h - 8.0 - (inner_w/2 + 0.5 - screw_x + 3.0)]]
+                        : [[-inner_w/2 - 0.5, inner_h - 8.0 + 0.01], [-screw_x + 3.0, inner_h - 8.0 + 0.01], [-inner_w/2 - 0.5, inner_h - 8.0 - (inner_w/2 + 0.5 - screw_x + 3.0)]]);
             }
         }
 
@@ -480,13 +477,6 @@ module roof_cap() {
                     cube([outer_w, 0.01, wall]);
             }
             wing_carry_through();
-
-            // MPU standoffs under deck
-            for (sx = [-1, 1], sy = [-1, 1])
-                translate([sx * (mpu_hole_dx/2),
-                           mpu_center_y + sy * (mpu_hole_dy/2),
-                           inner_h - mpu_standoff_h])
-                    cylinder(d = 5.0, h = mpu_standoff_h + 0.1);
         }
 
         // Spar through-slot (also cuts 0.35 mm into the deck so the flat-bottom tongue fits)
@@ -495,12 +485,12 @@ module roof_cap() {
                    inner_h + wall - tol])
             cube([outer_w + 2, spar_w + 2*tol, spar_h + 2*tol]);
 
-        // MPU tap holes
+        // MPU tap holes (blind, from the deck underside up into the airfoil carry-through)
         for (sx = [-1, 1], sy = [-1, 1])
             translate([sx * (mpu_hole_dx/2),
                        mpu_center_y + sy * (mpu_hole_dy/2),
-                       inner_h - mpu_standoff_h - 0.5])
-                cylinder(d = m25_tap_d, h = mpu_standoff_h + 1.0);
+                       inner_h - 0.5])
+                cylinder(d = m25_tap_d, h = mpu_tap_depth + 0.5);
 
         // Screw clearance holes through the 2 mm deck
         for (sx = [-1, 1], sy = screw_ys)
@@ -511,6 +501,17 @@ module roof_cap() {
         for (sx = [-1, 1])
             translate([sx * screw_x, 60, inner_h + wall])
                 cylinder(d = 5.0, h = wing_t + 2);
+    }
+}
+
+// =========================================================
+// MPU SPACER: plain tube, M2.5 clearance hole (print 4 + spares, standing upright)
+// =========================================================
+module mpu_spacer() {
+    difference() {
+        cylinder(d = spacer_d, h = mpu_standoff_h);
+        translate([0, 0, -0.1])
+            cylinder(d = m25_clear_d, h = mpu_standoff_h + 0.2);
     }
 }
 
@@ -588,14 +589,23 @@ if (mode == "preview") {
     color("LightSteelBlue", 0.85) roof_cap();
     color("White", 0.9) single_wing(1);
     color("White", 0.9) single_wing(-1);
+    color("LightSteelBlue", 0.85)
+        for (sx = [-1, 1], sy = [-1, 1])
+            translate([sx * (mpu_hole_dx/2), mpu_center_y + sy * (mpu_hole_dy/2), inner_h - mpu_standoff_h])
+                mpu_spacer();
     ghost_electronics();
 } else if (mode == "export_fuselage") {
-    main_fuselage();
+    translate([0, 0, wall])        // belly at z = 0
+        main_fuselage();
 } else if (mode == "export_roof_cap") {
-    // right-side up: MPU standoff tips on the bed, curved roof/airfoil faces up (no support
-    // on the visible surfaces). Only the 3 mm gap under the deck needs support.
-    translate([0, 0, -(inner_h - mpu_standoff_h)])
+    // deck-down: flat deck underside on the bed, airfoil carry-through up. No supports.
+    translate([0, 0, -inner_h])
         roof_cap();
+} else if (mode == "export_mpu_spacers") {
+    // 4 + 2 spares
+    for (i = [0:5])
+        translate([(i % 3) * 9, floor(i / 3) * 9, 0])
+            mpu_spacer();
 } else if (mode == "export_wing_right") {
     translate([-outer_w/2, -wing_y, -(inner_h + wall)])
         single_wing(1);
@@ -609,8 +619,20 @@ if (mode == "preview") {
 // [A1] LCD chamfer 1.5 mm on sides/bottom of the rear window.
 // [A2] LiPo leads leave the nose-end edge, centred, within a 10 mm wide slot; lead length >= 25 mm.
 // [A3] USB cable plug overmould <= 12 x 6.5 mm (measure yours; typical 10-12 x 5-7).
-// [A4] USB-C bottom is 1.4 mm above the PCB bottom (measured); receptacle height 3.26 mm is a typical-part ASSUMPTION - verify.
+// [A4] RESOLVED: USB-C bottom 1.4 mm above PCB bottom, shell height 3.16 mm, centred on the PCB
+//      (8.96 mm wide, 4.42 mm from each board edge) - all from the XIAO STEP model.
 // [A5] XIAO battery pads sit in the open centre (13 mm wide) between the rails - verify with the real board.
 // [A7] Double-sided tape 1.5 mm under the LiPo (set tape_t; lips/bay/slot follow).
 // [A6] 36 mm LiPo length includes any protection board / tape at the lead end.
+// =========================================================
+
+// =========================================================
+// PRINT NOTES (v12)  - all parts are intended to print WITHOUT supports.
+// Fuselage: belly down. Remaining overhangs all bridge or are tiny: 10 mm lead-slot roof,
+//   USB opening roof (rounded), switch/button pocket roofs (14.3 mm bridge), ~5 mm flat nose
+//   ceiling at z = 9, 1.2-1.6 mm tongues/lips, ~2 mm flat under each LCD standoff.
+// Roof cap: deck-down. Only the 12.7 mm spar-slot roof bridges.
+// MPU spacers: upright. Assembly: M2.5 x 8 screw from below through MPU hole + spacer into the
+//   roof cap. Do NOT use 10 mm (5.4 mm thread would leave only ~1.6 mm plastic over the front pair).
+// Wings: flat, no support.
 // =========================================================
