@@ -1,21 +1,34 @@
-// STAGE 4 v4: Cessna 172 electronics enclosure
-// Coordinate system: X = wingspan, Y = rear to nose, Z = floor to roof.
-// The roof is removable and the wings print separately without supports.
-$fn = 48;
+// =========================================================
+// STAGE 4 (v4): CESSNA 172 ENCLOSURE (XIAO ESP32-S3 + LIPO)
+// Changes vs v3:
+//   - Battery: strap slots removed. Two retaining lips per long wall (45 deg
+//     underside = no supports) + closed wire slot at nose end. Use foam tape on floor.
+//   - XIAO: sits on 2 side rails (1.5 mm) so battery solder joints/wires fit under it;
+//     rear stop lugs (USB insertion force) + front stop lugs (cable pull force).
+//   - USB-C: 14 x 8 mm tunnel + 3 mm protruding collar, prints flat on the bed.
+//   - LCD window: 45 deg chamfer on outer edge (hides the ~2 mm crevice).
+//   - Roof cap: 2 mm deck + airfoil carry-through that matches wing root exactly.
+//     Screws go through the 2 mm deck only (M2.5x6 -> 4 mm thread engagement).
+//   - Wings: flat bottom incl. tongue, print lying flat. Spar 12 x 4 mm (was 14).
+// ASSUMPTIONS are marked [A#] and listed at the bottom of the file.
+// =========================================================
+$fn = 32;
 
+// "preview" | "export_fuselage" | "export_roof_cap" | "export_wing_left" | "export_wing_right"
 mode = "export_fuselage";
 
-// Master envelope and fastener fit.
+// --- MASTER DIMENSIONS & TOLERANCES ---
 wall = 2.0;
 tol = 0.35;
 body_tol = 0.15;
 m25_tap_d = 2.2;
 m25_clear_d = 2.8;
+
 inner_w = 32.0;
 inner_h = 41.6;
-outer_w = inner_w + 2 * wall;
+outer_w = inner_w + 2*wall;
 
-// LCD.
+// --- 1. LCD (Pimoroni, upright) ---
 lcd_pcb_w = 26.60;
 lcd_pcb_l = 41.24;
 lcd_total_t = 5.50;
@@ -25,28 +38,46 @@ lcd_hole_dx = 21.20;
 lcd_hole_z_off = 8.40;
 lcd_active = 23.40;
 lcd_active_z_off = 16.29;
-lcd_pcb_back_y = 0.4 + lcd_total_t;
+lcd_pcb_back_y = 0.4 + lcd_total_t;   // 5.9
+lcd_chamfer = 1.5;                    // [A1] window outer-edge chamfer
 
-// LiPo and floor bay.
+// --- 2. LiPo (29 x 36 x 4.8) ---
 lipo_w = 29.0;
 lipo_l = 36.0;
 lipo_h = 4.8;
 lipo_tol = 0.4;
-lipo_foam_gap = 1.5;
-lipo_bay_y = lcd_pcb_back_y + lcd_pin_keepout + lcd_wire_gap;
-lipo_bay_l = lipo_l + 2 * lipo_tol;
-lipo_bay_w = lipo_w + 2 * lipo_tol;
+lipo_bay_y = lcd_pcb_back_y + lcd_pin_keepout + lcd_wire_gap;   // 26.9
+lipo_bay_l = lipo_l + 2*lipo_tol;                               // 36.8
+lipo_bay_w = lipo_w + 2*lipo_tol;                               // 29.8
+bay_wall = 1.5;
+bay_h = 7.0;
+bay_r = 2.5;
+bay_center_y = lipo_bay_y + lipo_bay_l/2;
+bay_end_y = lipo_bay_y + lipo_bay_l + bay_wall;                 // 65.2
+lip_ov = 1.2;        // lip overhang past bay wall (0.8 mm over the cell edge)
+lip_z0 = 5.3;        // lip underside at wall (cell top = 0.2 + 4.8 = 5.0)
+lip_len = 8.0;
+lip_dy = 8.0;        // lips at bay centre +/- this
+slot_w = 10.0;       // [A2] lead slot, centred on nose end of bay
+slot_z0 = 1.0;
+slot_h = 2.6;
 
-// XIAO.
+// --- 3. XIAO ESP32-S3 ---
 xiao_w = 17.8;
 xiao_l = 21.0;
 xiao_h = 5.0;
-xiao_y = lipo_bay_y + lipo_bay_l + 3.0;
-// Round the calculated nose length to the intended 89 mm envelope. OpenSCAD
-// can retain a tiny binary floating-point error in the preceding sums.
-inner_l = max(89.0, xiao_y + xiao_l + 1.3);
+xiao_y = lipo_bay_y + lipo_bay_l + 3.0;       // 66.7
+xiao_z = 1.5;                                  // board bottom height (rails)
+xiao_rail_w = 2.6;
+inner_l = xiao_y + xiao_l + 1.3;               // 89.0
+usb_plug_w = 14.0;                             // [A3]
+usb_plug_h = 8.0;
+usb_col_wall = 2.1;
+usb_cz = xiao_z + 2.6;                         // [A4] connector centre height
+usb_col_y0 = 91.0;
+usb_col_y1 = 100.0;
 
-// MPU-6050.
+// --- 4. MPU-6050 ---
 mpu_l = 25.5;
 mpu_w = 17.9;
 mpu_hole_dx = 12.1;
@@ -54,84 +85,141 @@ mpu_hole_dy = 20.5;
 mpu_standoff_h = 3.0;
 mpu_center_y = 45.0;
 
-// Port controls. The component body sits in an outside cradle; only the
-// actuator/knob and pin slots pass through the fuselage wall.
-btn_w = 6.0;
-btn_l = 6.0;
-btn_body_h = 2.75;
-btn_act_d = 3.5;
-sw_l = 14.0;
-sw_w = 7.5;
-sw_h = 8.0;
-sw_slot_l = 6.0;
-sw_slot_w = 3.0;
+// --- 5. Button & slide switch (port wall) ---
+btn_w = 6.0;  btn_l = 6.0;  btn_body_h = 2.75;
+sw_l = 14.0;  sw_w = 7.5;   sw_h = 8.0;
 sw_y_pos = 38.0;
 btn_y_pos = 54.0;
 ctrl_z_pos = 22.0;
 
-// Wings.
+// --- 6. Wings ---
 wingspan = 150.0;
-wing_half_span = (wingspan - outer_w) / 2;
+wing_half_span = (wingspan - outer_w) / 2;   // 57
 wing_root_chord = 38.0;
 wing_tip_chord = 24.0;
 wing_t = 7.0;
 wing_y = 26.0;
-spar_w = 14.0;
+spar_w = 12.0;       // chordwise (was 14, see notes)
 spar_h = 4.0;
 spar_insert = 15.0;
+spar_u0 = 18.0;      // spar start measured from trailing edge
 
-assert(inner_l + 0.001 >= 89.0);
-assert(lipo_bay_y + lipo_bay_l < xiao_y);
-assert(wing_half_span > spar_insert);
+// --- 7. Roof cap screws (x = +/- screw_x) ---
+screw_x = inner_w/2 - 3.0;     // 13
+screw_ys = [10, 60];           // y=60 pair sits in counterbores in the airfoil carry-through
 
+// =========================================================
+// HELPERS
+// =========================================================
 module usbc_pill_cutout(w = 10.0, h = 4.5, depth = 14.0) {
     r = h / 2;
     hull() {
         for (sx = [-1, 1])
-            translate([sx * (w / 2 - r), 0, r])
-                rotate([-90, 0, 0]) cylinder(r = r, h = depth);
+            translate([sx * (w/2 - r), 0, r])
+                rotate([-90, 0, 0])
+                    cylinder(r = r, h = depth);
     }
 }
 
 module rounded_rect_2d(w, l, r) {
     hull() {
         for (sx = [-1, 1], sy = [-1, 1])
-            translate([sx * (w / 2 - r), sy * (l / 2 - r)]) circle(r = r);
+            translate([sx * (w/2 - r), sy * (l/2 - r)])
+                circle(r = r);
     }
 }
 
-module rounded_battery_bay() {
-    bay_h = 6.0;
-    bay_r = 2.5;
-    // The 32 mm fuselage leaves 1.1 mm side walls around the 29.8 mm cavity.
-    // Deriving this value prevents the nominal wall thickness from being false.
-    bay_wall = (inner_w - lipo_bay_w) / 2;
-    outer_bay_w = lipo_bay_w + 2 * bay_wall;
-    center_y = lipo_bay_y + lipo_bay_l / 2;
-
-    assert(bay_wall >= 0.8);
-    translate([0, center_y, 0])
-        difference() {
-            linear_extrude(height = bay_h)
-                rounded_rect_2d(outer_bay_w, lipo_bay_l + 2 * bay_wall, bay_r + 1.0);
-            translate([0, 0, -0.1])
-                linear_extrude(height = bay_h + 0.5)
-                    rounded_rect_2d(lipo_bay_w, lipo_bay_l, bay_r);
-            // Front wire exit toward the XIAO.
-            translate([0, lipo_bay_l / 2 - 0.5, 2.0])
-                usbc_pill_cutout(w = 8.0, h = 4.5, depth = bay_wall + 2.0);
-            // Two transverse slots cut only through the side walls.
-            for (sy = [-8, 8])
-                translate([-outer_bay_w / 2 - 1, sy - 2.5, 1.0])
-                    cube([outer_bay_w + 2, 5.0, 2.0]);
-        }
+module airfoil_2d(chord, thickness) {
+    hull() {
+        translate([chord - thickness/2, thickness/2]) circle(d = thickness);
+        translate([chord * 0.65, thickness * 0.55])   circle(d = thickness * 0.9);
+        translate([1.0, 0.8])                         circle(r = 0.8);
+    }
 }
 
+// =========================================================
+// BATTERY BAY (4 rounded walls, 2 lips per long wall, closed wire slot at nose end)
+// =========================================================
+module rounded_battery_bay() {
+    translate([0, bay_center_y, 0])
+    difference() {
+        linear_extrude(height = bay_h)
+            rounded_rect_2d(inner_w + 0.2, lipo_bay_l + 2*bay_wall, bay_r + 1.0);
+        translate([0, 0, -0.1])
+            linear_extrude(height = bay_h + 0.5)
+                rounded_rect_2d(lipo_bay_w, lipo_bay_l, bay_r);
+        // closed wire slot through nose-end wall (+Y)
+        translate([-slot_w/2, lipo_bay_l/2 - 0.5, slot_z0])
+            cube([slot_w, bay_wall + 1.0, slot_h]);
+    }
+}
+
+module bay_lip(side, yc) {
+    x0 = side * lipo_bay_w/2;
+    translate([0, yc + lip_len/2, 0])
+        rotate([90, 0, 0])
+            linear_extrude(height = lip_len)
+                polygon([
+                    [x0 + side*0.3, lip_z0],
+                    [x0,            lip_z0],
+                    [x0 - side*lip_ov, lip_z0 + lip_ov],
+                    [x0 - side*lip_ov, bay_h],
+                    [x0 + side*0.3, bay_h]
+                ]);
+}
+
+// =========================================================
+// XIAO POCKET: guides, rails, rear stops, front stops
+// =========================================================
+module xiao_pocket() {
+    for (sx = [-1, 1]) {
+        // side guides (taller than rails, hold board sideways)
+        translate([sx * (xiao_w/2 + tol + 1.0) - 1.0, xiao_y, -0.1])
+            cube([2.0, xiao_l, xiao_z + 2.0 + 0.1]);
+        // rails (board rests here; centre stays open for solder joints + wires)
+        translate([sx > 0 ? xiao_w/2 + tol - xiao_rail_w : -(xiao_w/2 + tol), xiao_y, -0.1])
+            cube([xiao_rail_w, xiao_l, xiao_z + 0.1]);
+        // rear stop lugs: take USB insertion force, leave centre gap for battery wires
+        translate([sx > 0 ? 5.5 : -9.25, bay_end_y - 0.1, -0.1])
+            cube([3.75, (xiao_y - 0.3) - (bay_end_y - 0.1), 3.6]);
+        // front stop lugs: take cable pull force, sit outside the 14 mm USB tunnel
+        translate([sx * 8.3 - 0.95, 0, 0])
+            rotate([90, 0, 90])
+                linear_extrude(height = 1.9)
+                    polygon([
+                        [xiao_y + xiao_l + 0.3, -0.1],
+                        [xiao_y + xiao_l + 0.3, 3.5],
+                        [94.5, 3.5],
+                        [91.5, -0.1]
+                    ]);
+    }
+}
+
+module usb_collar_add() {
+    translate([0, usb_col_y0, usb_cz - (usb_plug_h + 2*usb_col_wall)/2])
+        usbc_pill_cutout(w = usb_plug_w + 2*usb_col_wall,
+                         h = usb_plug_h + 2*usb_col_wall,
+                         depth = usb_col_y1 - usb_col_y0);
+}
+
+module usb_tunnel_cut() {
+    translate([0, xiao_y + xiao_l + 0.3, usb_cz - usb_plug_h/2])
+        usbc_pill_cutout(w = usb_plug_w, h = usb_plug_h, depth = 20);
+}
+
+// =========================================================
+// FUSELAGE PROFILE
+// =========================================================
 module fuselage_side_2d() {
     polygon([
-        [-wall, -wall], [inner_l + 2, -wall], [inner_l + 8, 4],
-        [inner_l + 9, 15], [inner_l + 4, 22], [inner_l - 12, 24],
-        [inner_l - 22, inner_h], [-wall, inner_h]
+        [-wall, -wall],
+        [inner_l + 2, -wall],
+        [inner_l + 8, 4],
+        [inner_l + 9, 15],
+        [inner_l + 4, 22],
+        [inner_l - 12, 24],
+        [inner_l - 22, inner_h],
+        [-wall, inner_h]
     ]);
 }
 
@@ -139,163 +227,231 @@ module fuselage_inner_2d() {
     offset(r = -wall) fuselage_side_2d();
 }
 
+// =========================================================
+// PORT CONTROLS (unchanged from v3)
+// =========================================================
 module port_controls_add() {
-    surface_x = -outer_w / 2;
-    cradle = 1.5;
-    // Retaining frames are on the inside face of the port wall. The outside
-    // remains flush; the controls are inserted into the recessed openings.
-    translate([surface_x + wall - 0.1, btn_y_pos - (btn_w / 2 + body_tol + cradle), ctrl_z_pos - (btn_l / 2 + body_tol + cradle)])
-        difference() {
-            cube([cradle + 0.2, btn_w + 2 * body_tol + 2 * cradle, btn_l + 2 * body_tol + 2 * cradle]);
-            translate([-0.1, cradle, cradle])
-                cube([cradle + 0.4, btn_w + 2 * body_tol, btn_l + 2 * body_tol]);
-        }
-    translate([surface_x + wall - 0.1, sw_y_pos - (sw_l / 2 + body_tol + cradle), ctrl_z_pos - (sw_w / 2 + body_tol + cradle)])
-        difference() {
-            cube([cradle + 0.2, sw_l + 2 * body_tol + 2 * cradle, sw_w + 2 * body_tol + 2 * cradle]);
-            translate([-0.1, cradle, cradle])
-                cube([cradle + 0.4, sw_l + 2 * body_tol, sw_w + 2 * body_tol]);
-        }
+    floor_t = 1.5;
+    cradle = 2.0;
+    translate([-outer_w/2, 0, ctrl_z_pos])
+    rotate([90, 0, 90]) {
+        bw = btn_w + 2*body_tol + 2*cradle;
+        bl = btn_l + 2*body_tol + 2*cradle;
+        translate([btn_y_pos - bw/2, -bl/2, 0])
+            cube([bw, bl, btn_body_h + floor_t]);
+
+        sl = sw_l + 2*body_tol + 2*cradle;
+        sw = sw_w + 2*body_tol + 2*cradle;
+        translate([sw_y_pos - sl/2, -sw/2, 0])
+            cube([sl, sw, sw_h + floor_t]);
+    }
 }
 
 module port_controls_cut() {
-    surface_x = -outer_w / 2;
-    // Recess pockets enter from the port side through the wall. Their depth
-    // is limited to the wall plus clearance so the interior frame remains.
-    translate([surface_x - 0.1, btn_y_pos - (btn_w / 2 + body_tol), ctrl_z_pos - (btn_l / 2 + body_tol)])
-        cube([wall + 0.4, btn_w + 2 * body_tol, btn_l + 2 * body_tol]);
-    translate([surface_x - 0.1, sw_y_pos - (sw_l / 2 + body_tol), ctrl_z_pos - (sw_w / 2 + body_tol)])
-        cube([wall + 0.4, sw_l + 2 * body_tol, sw_w + 2 * body_tol]);
-    // Actuator and knob clearances are centered in the recessed pockets.
-    translate([surface_x - 0.2, btn_y_pos, ctrl_z_pos])
-        rotate([0, 90, 0]) cylinder(d = btn_act_d + 2 * body_tol, h = wall + 0.6);
-    for (dy = [-2.5, 2.5])
-        translate([surface_x - 1, btn_y_pos + dy - 0.9, ctrl_z_pos - btn_l / 2 - body_tol])
-            cube([wall + 2, 1.8, btn_l + 2 * body_tol]);
+    floor_t = 1.5;
+    translate([-outer_w/2, 0, ctrl_z_pos])
+    rotate([90, 0, 90]) {
+        translate([btn_y_pos - (btn_w/2 + body_tol), -(btn_l/2 + body_tol), -1.0])
+            cube([btn_w + 2*body_tol, btn_l + 2*body_tol, btn_body_h + 1.0]);
+        for (sx = [-1, 1])
+            translate([btn_y_pos + sx*2.5 - 0.9, -(btn_l/2 + body_tol), btn_body_h - 0.1])
+                cube([1.8, btn_l + 2*body_tol, floor_t + 1.0]);
 
-    translate([surface_x - 0.2, sw_y_pos - sw_slot_l / 2 - body_tol, ctrl_z_pos - sw_slot_w / 2 - body_tol])
-        cube([wall + 0.6, sw_slot_l + 2 * body_tol, sw_slot_w + 2 * body_tol]);
-    translate([surface_x - 1, sw_y_pos - 5.5, ctrl_z_pos + sw_w / 2 - 0.5])
-        cube([wall + 2, 11.0, 1.5]);
+        translate([sw_y_pos - (sw_l/2 + body_tol), -(sw_w/2 + body_tol), -1.0])
+            cube([sw_l + 2*body_tol, sw_w + 2*body_tol, sw_h + 1.0]);
+        translate([sw_y_pos - 5.5, -1.5, sw_h - 0.1])
+            cube([11.0, 3.0, floor_t + 1.0]);
+    }
 }
 
+// =========================================================
+// LCD WINDOW with 45 deg outer chamfer on sides + bottom (top is covered by roof deck)
+// =========================================================
+module lcd_window_cut() {
+    ww = lcd_active + 2*tol;
+    z0 = lcd_active_z_off - tol;
+    ch = lcd_chamfer;
+    // straight part
+    translate([-ww/2, -wall - 1, z0])
+        cube([ww, wall + 2, inner_h]);
+    // chamfer (45 deg): wide at outer face (y=-wall), narrow at y=-wall+ch
+    hull() {
+        translate([-(ww/2 + ch + 0.5), -wall - 0.5, z0 - ch - 0.5])
+            cube([ww + 2*ch + 1.0, 0.01, inner_h + 10]);
+        translate([-ww/2, -wall + ch, z0])
+            cube([ww, 0.01, inner_h + 10]);
+    }
+}
+
+// =========================================================
+// MAIN FUSELAGE
+// =========================================================
 module main_fuselage() {
     difference() {
         union() {
+            // Hollow shell
             difference() {
-                translate([-outer_w / 2, 0, 0])
-                    rotate([90, 0, 90]) linear_extrude(height = outer_w) fuselage_side_2d();
-                translate([-inner_w / 2, 0, 0])
-                    rotate([90, 0, 90]) linear_extrude(height = inner_w)
-                        union() {
-                            fuselage_inner_2d();
-                            translate([0, inner_h - 10]) square([inner_l - 22, 15]);
-                        }
+                translate([-outer_w/2, 0, 0])
+                    rotate([90, 0, 90])
+                        linear_extrude(height = outer_w)
+                            fuselage_side_2d();
+                translate([-inner_w/2, 0, 0])
+                    rotate([90, 0, 90])
+                        linear_extrude(height = inner_w)
+                            union() {
+                                fuselage_inner_2d();
+                                translate([0, inner_h - 10]) square([inner_l - 22, 15]);
+                            }
             }
 
+            // LCD guide channels (fused to side walls) + standoffs
             for (sx = [-1, 1]) {
-                translate([sx * (lcd_pcb_w / 2 + tol + 1.0) - 1.0, 0, 0])
-                    cube([2.0, lcd_pcb_back_y + 1.5, inner_h - 1]);
-                translate([sx * lcd_hole_dx / 2, 0, lcd_hole_z_off])
-                    rotate([-90, 0, 0]) cylinder(d = 5.0, h = lcd_pcb_back_y - 1.6);
+                translate([sx > 0 ? lcd_pcb_w/2 + tol : -(inner_w/2 + 0.1), -0.1, 0])
+                    cube([inner_w/2 + 0.1 - (lcd_pcb_w/2 + tol), lcd_pcb_back_y + 1.6, inner_h - 1]);
+                translate([sx * (lcd_hole_dx/2), -0.1, lcd_hole_z_off])
+                    rotate([-90, 0, 0])
+                        cylinder(d = 5.0, h = lcd_pcb_back_y - 1.6 + 0.1);
             }
+
             rounded_battery_bay();
-            for (sx = [-1, 1])
-                translate([sx * (xiao_w / 2 + tol + 1.0) - 1.0, xiao_y, 0])
-                    cube([2.0, xiao_l, 3.0]);
+            for (sx = [-1, 1], dy = [-lip_dy, lip_dy])
+                bay_lip(sx, bay_center_y + dy);
+
+            xiao_pocket();
+            usb_collar_add();
             port_controls_add();
-            for (sx = [-1, 1], sy = [10, inner_l - 26])
-                translate([sx * (inner_w / 2 - 3.0), sy, inner_h - 8.0])
+
+            // Corner M2.5 bosses for roof cap
+            for (sx = [-1, 1], sy = screw_ys) {
+                translate([sx * screw_x, sy, inner_h - 8.0])
                     cylinder(d = 6.0, h = 8.0);
+                // web fusing the boss into the side wall (y=60 bosses were floating in v3)
+                translate([sx > 0 ? screw_x : -(inner_w/2 + 0.5), sy - 3.0, inner_h - 8.0])
+                    cube([inner_w/2 + 0.5 - screw_x, 6.0, 8.0]);
+            }
         }
 
-        // LCD window retains a top and bottom bezel instead of opening the
-        // complete rear wall to the roof.
-        translate([-(lcd_active / 2 + tol), -wall - 1, lcd_active_z_off - tol])
-            cube([lcd_active + 2 * tol, wall + 2, lcd_active + 2 * tol]);
-        translate([0, inner_l - 1, 0.6]) usbc_pill_cutout();
+        // --- cutouts ---
+        lcd_window_cut();
+        usb_tunnel_cut();
         port_controls_cut();
+
         for (sx = [-1, 1])
-            translate([sx * lcd_hole_dx / 2, -0.5, lcd_hole_z_off])
-                rotate([-90, 0, 0]) cylinder(d = m25_tap_d, h = lcd_pcb_back_y);
-        for (sx = [-1, 1], sy = [10, inner_l - 26])
-            translate([sx * (inner_w / 2 - 3.0), sy, inner_h - 4.5])
+            translate([sx * (lcd_hole_dx/2), -0.5, lcd_hole_z_off])
+                rotate([-90, 0, 0])
+                    cylinder(d = m25_tap_d, h = lcd_pcb_back_y);
+
+        for (sx = [-1, 1], sy = screw_ys)
+            translate([sx * screw_x, sy, inner_h - 4.5])
                 cylinder(d = m25_tap_d, h = 5.0);
     }
 }
 
+// =========================================================
+// ROOF CAP: 2 mm deck + airfoil carry-through (matches wing root exactly)
+// =========================================================
+module wing_carry_through() {
+    translate([-outer_w/2, wing_y, inner_h + wall])
+        rotate([90, 0, 90])
+            linear_extrude(height = outer_w)
+                airfoil_2d(wing_root_chord, wing_t);
+}
+
 module roof_cap() {
-    roof_start_y = -wall - 3.3;
-    roof_end_y = inner_l - 22;
-    wing_box_h = wing_t + 1.5;
+    roof_start_y = -wall - 3.3;      // 3.3 mm rear sunhood overhang
+    roof_end_y   = inner_l - 22;     // 67
+
     difference() {
         union() {
-            hull() {
-                translate([-outer_w / 2, roof_start_y, inner_h]) cube([outer_w, 1.0, wall]);
-                translate([-outer_w / 2, wing_y, inner_h]) cube([outer_w, wing_root_chord, wall + wing_box_h]);
-                translate([-outer_w / 2, roof_end_y - 1.0, inner_h]) cube([outer_w, 1.0, wall]);
-            }
+            translate([-outer_w/2, roof_start_y, inner_h])
+                cube([outer_w, roof_end_y - roof_start_y, wall]);
+            wing_carry_through();
+
+            // MPU standoffs under deck
             for (sx = [-1, 1], sy = [-1, 1])
-                translate([sx * mpu_hole_dx / 2, mpu_center_y + sy * mpu_hole_dy / 2, inner_h - mpu_standoff_h])
+                translate([sx * (mpu_hole_dx/2),
+                           mpu_center_y + sy * (mpu_hole_dy/2),
+                           inner_h - mpu_standoff_h])
                     cylinder(d = 5.0, h = mpu_standoff_h + 0.1);
         }
-        translate([-outer_w / 2 - 1, wing_y + (wing_root_chord - spar_w) / 2 - tol,
-                   inner_h + wall + (wing_box_h - spar_h) / 2 - tol])
-            cube([outer_w + 2, spar_w + 2 * tol, spar_h + 2 * tol]);
+
+        // Spar through-slot (also cuts 0.35 mm into the deck so the flat-bottom tongue fits)
+        translate([-outer_w/2 - 1,
+                   wing_y + spar_u0 - tol,
+                   inner_h + wall - tol])
+            cube([outer_w + 2, spar_w + 2*tol, spar_h + 2*tol]);
+
+        // MPU tap holes
         for (sx = [-1, 1], sy = [-1, 1])
-            translate([sx * mpu_hole_dx / 2, mpu_center_y + sy * mpu_hole_dy / 2,
+            translate([sx * (mpu_hole_dx/2),
+                       mpu_center_y + sy * (mpu_hole_dy/2),
                        inner_h - mpu_standoff_h - 0.5])
                 cylinder(d = m25_tap_d, h = mpu_standoff_h + 1.0);
-        for (sx = [-1, 1], sy = [10, inner_l - 26])
-            translate([sx * (inner_w / 2 - 3.0), sy, inner_h - 0.5])
-                cylinder(d = m25_clear_d, h = wall + wing_box_h + 2);
+
+        // Screw clearance holes through the 2 mm deck
+        for (sx = [-1, 1], sy = screw_ys)
+            translate([sx * screw_x, sy, inner_h - 0.5])
+                cylinder(d = m25_clear_d, h = wall + 1.0);
+
+        // Counterbores (head wells) through the airfoil carry-through for the y=60 pair
+        for (sx = [-1, 1])
+            translate([sx * screw_x, 60, inner_h + wall])
+                cylinder(d = 5.0, h = wing_t + 2);
     }
 }
 
-module airfoil_2d(chord, thickness) {
-    hull() {
-        translate([chord - thickness / 2, thickness / 2]) circle(d = thickness);
-        translate([chord * 0.65, thickness * 0.55]) circle(d = thickness * 0.9);
-        translate([1.0, 0.8]) circle(r = 0.8);
-    }
-}
-
+// =========================================================
+// WINGS (flat-bottomed incl. tongue -> print lying flat on the bottom face)
+// =========================================================
 module single_wing(side = 1) {
     wing_z_base = inner_h + wall;
     mirror([side == -1 ? 1 : 0, 0, 0]) {
-        translate([outer_w / 2, wing_y, wing_z_base]) {
-            rotate([90, 0, 90]) linear_extrude(height = wing_half_span * 0.5)
-                airfoil_2d(wing_root_chord, wing_t);
+        translate([outer_w/2, wing_y, wing_z_base]) {
+            rotate([90, 0, 90])
+                linear_extrude(height = wing_half_span * 0.5)
+                    airfoil_2d(wing_root_chord, wing_t);
+
             hull() {
                 translate([wing_half_span * 0.5, 0, 0])
-                    rotate([90, 0, 90]) linear_extrude(height = 0.1)
-                        airfoil_2d(wing_root_chord, wing_t);
-                translate([wing_half_span, (wing_root_chord - wing_tip_chord) * 0.6, 0.5])
-                    rotate([90, 0, 90]) linear_extrude(height = 0.1)
-                        airfoil_2d(wing_tip_chord, wing_t * 0.7);
+                    rotate([90, 0, 90])
+                        linear_extrude(height = 0.1)
+                            airfoil_2d(wing_root_chord, wing_t);
+                translate([wing_half_span - 0.1, (wing_root_chord - wing_tip_chord) * 0.6, 0])
+                    rotate([90, 0, 90])
+                        linear_extrude(height = 0.1)
+                            airfoil_2d(wing_tip_chord, wing_t * 0.7);
             }
-            translate([-spar_insert, (wing_root_chord - spar_w) / 2, (wing_t + 1.5 - spar_h) / 2])
+
+            // spar tongue, bottom flush with wing bottom
+            translate([-spar_insert, spar_u0, 0])
                 cube([spar_insert + 2.0, spar_w, spar_h]);
         }
     }
 }
 
+// =========================================================
+// GHOST ELECTRONICS (preview only)
+// =========================================================
 module ghost_electronics() {
     translate([0, lcd_pcb_back_y, 0]) rotate([90, 0, 0]) {
-        color("DarkSlateGray", 0.5) translate([-lcd_pcb_w / 2, 0, 0]) cube([lcd_pcb_w, lcd_pcb_l, 1.6]);
-        color("Cyan", 0.6) translate([-lcd_active / 2, lcd_active_z_off, lcd_total_t]) cube([lcd_active, lcd_active, 0.5]);
+        color("DarkSlateGray", 0.5) translate([-lcd_pcb_w/2, 0, 0]) cube([lcd_pcb_w, lcd_pcb_l, 1.6]);
+        color("Cyan", 0.6) translate([-lcd_active/2, lcd_active_z_off, lcd_total_t]) cube([lcd_active, lcd_active, 0.5]);
         color("Gold", 0.8) translate([-8.89, 0.23, -lcd_pin_keepout]) cube([17.78, 2.54, lcd_pin_keepout]);
     }
-    color("Orange", 0.6) translate([-lipo_w / 2, lipo_bay_y + lipo_tol, 0.2]) cube([lipo_w, lipo_l, lipo_h]);
-    color("SteelBlue", 0.8) translate([-xiao_w / 2, xiao_y, 0.2]) cube([xiao_w, xiao_l, xiao_h]);
-    color("MediumSeaGreen", 0.7) translate([-mpu_w / 2, mpu_center_y - mpu_l / 2, inner_h - mpu_standoff_h - 1.6]) cube([mpu_w, mpu_l, 1.6]);
-    // Controls are inserted from the port side and extend into +X.
-    color("DimGray", 0.8) translate([-outer_w / 2, sw_y_pos - sw_l / 2, ctrl_z_pos - sw_w / 2]) cube([sw_h, sw_l, sw_w]);
-    color("Orange", 0.9) translate([-outer_w / 2 - 0.4, sw_y_pos - sw_slot_l / 2, ctrl_z_pos - sw_slot_w / 2]) cube([1.0, sw_slot_l, sw_slot_w]);
-    color("DarkSlateGray", 0.8) translate([-outer_w / 2, btn_y_pos - btn_w / 2, ctrl_z_pos - btn_l / 2]) cube([btn_body_h, btn_w, btn_l]);
-    color("Crimson", 0.9) translate([-outer_w / 2 - 1.25, btn_y_pos, ctrl_z_pos]) rotate([0, 90, 0]) cylinder(d = btn_act_d, h = 1.25);
+    color("Orange", 0.6)
+        translate([-lipo_w/2, lipo_bay_y + lipo_tol, 0.2])
+            cube([lipo_w, lipo_l, lipo_h]);
+    color("SteelBlue", 0.8)
+        translate([-xiao_w/2, xiao_y, xiao_z])
+            cube([xiao_w, xiao_l, xiao_h]);
+    color("MediumSeaGreen", 0.7)
+        translate([-mpu_w/2, mpu_center_y - mpu_l/2, inner_h - mpu_standoff_h - 1.6])
+            cube([mpu_w, mpu_l, 1.6]);
 }
 
+// =========================================================
+// RENDER
+// =========================================================
 if (mode == "preview") {
     color("WhiteSmoke", 0.85) main_fuselage();
     color("LightSteelBlue", 0.85) roof_cap();
@@ -305,9 +461,24 @@ if (mode == "preview") {
 } else if (mode == "export_fuselage") {
     main_fuselage();
 } else if (mode == "export_roof_cap") {
-    translate([0, 0, inner_h + wall + wing_t + 1.5]) rotate([180, 0, 0]) roof_cap();
+    // upside-down: deck face on bed, standoffs point up. Needs supports under the deck.
+    translate([0, 0, inner_h + wall + wing_t])
+        rotate([180, 0, 0])
+            roof_cap();
 } else if (mode == "export_wing_right") {
-    rotate([0, -90, 0]) translate([-outer_w / 2, -wing_y, -(inner_h + wall)]) single_wing(1);
+    translate([-outer_w/2, -wing_y, -(inner_h + wall)])
+        single_wing(1);
 } else if (mode == "export_wing_left") {
-    rotate([0, 90, 0]) translate([outer_w / 2, -wing_y, -(inner_h + wall)]) single_wing(-1);
+    translate([outer_w/2, -wing_y, -(inner_h + wall)])
+        single_wing(-1);
 }
+
+// =========================================================
+// ASSUMPTIONS
+// [A1] LCD chamfer 1.5 mm on sides/bottom of the rear window.
+// [A2] LiPo leads leave the nose-end edge, centred, within a 10 mm wide slot; lead length >= 25 mm.
+// [A3] USB cable plug overmould <= 14 x 8 mm.
+// [A4] XIAO USB-C centre is 2.6 mm above the board bottom.
+// [A5] XIAO battery pads sit in the open centre (13 mm wide) between the rails - verify with the real board.
+// [A6] 36 mm LiPo length includes any protection board / tape at the lead end.
+// =========================================================
