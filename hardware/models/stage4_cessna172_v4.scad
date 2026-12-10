@@ -1,5 +1,13 @@
 // =========================================================
-// STAGE 4 (v9): CESSNA 172 ENCLOSURE (XIAO ESP32-S3 + LIPO)
+// STAGE 4 (v10): CESSNA 172 ENCLOSURE (XIAO ESP32-S3 + LIPO)
+// Changes vs v9 (v10):
+//   - Battery lead slot is lower AND taller (z 1.0..4.9) so the leads can drop to the floor.
+//   - Floor wire trench (1 mm deep, 10.8 mm wide) from the battery slot under the XIAO, plus a
+//     solder pocket under the BAT pads (datasheet: pads 8.3-10.2 mm back from the USB edge,
+//     4.4 mm off-centre), so wires + solder blobs don't lift the board off its rails.
+//   - XIAO keepers: two small tongues from the nose wall hook over the board's front corners
+//     (hold the front edge down, resist cable pull). Rear edge: dab of silicone / hot-melt.
+//     Assembly: slip the front edge under the tongues with the rear raised, then lower it.
 // Changes vs v8 (v9): XIAO numbers from the user's own measurements:
 //   mouth 1.527 mm past PCB edge (datasheet says 1.80 incl. a 0.273 mm offset), USB-C bottom
 //   1.4 mm above PCB bottom, PCB 1.25 mm thick. USB centre moved 4.1 -> 4.53 mm above floor.
@@ -42,7 +50,7 @@
 $fn = 32;
 
 // "preview" | "export_fuselage" | "export_roof_cap" | "export_wing_left" | "export_wing_right"
-mode = "export_fuselage";
+mode = "export_roof_cap";
 
 // --- MASTER DIMENSIONS & TOLERANCES ---
 wall = 2.0;
@@ -89,8 +97,8 @@ bay_h = lip_flat_z + 1.6;      // wall top = ramp finishes at 45 deg (8.3 mm wit
 lip_len = 8.0;
 lip_dy = 8.0;        // lips at bay centre +/- this
 slot_w = 10.0;       // [A2] lead slot, centred on nose end of bay
-slot_z0 = tape_t + 0.7;   // leads leave roughly mid-thickness of the cell
-slot_h = 2.6;
+slot_z0 = 1.0;
+slot_h = 3.9;            // z 1.0 .. 4.9, covers lead exit (cell mid = 3.9) down to the floor
 
 // --- 3. XIAO ESP32-S3 ---
 xiao_w = 17.8;
@@ -226,6 +234,9 @@ module xiao_pocket() {
         // rails (board rests here; centre stays open for solder joints + wires)
         translate([sx > 0 ? xiao_w/2 + tol - xiao_rail_w : -(xiao_w/2 + tol), xiao_y, -0.1])
             cube([xiao_rail_w, xiao_l, xiao_z + 0.1]);
+        // front keeper tongue: hooks over the board's front corner (clear of BOOT/RESET and USB)
+        translate([sx > 0 ? 7.0 : -8.7, nose_face - wall - 1.4, xiao_z + pcb_t + 0.15])
+            cube([1.7, 1.6, 1.2]);
         // rear stop lugs: take USB insertion force, leave centre gap for battery wires
         translate([sx > 0 ? 5.5 : -9.25, bay_end_y - 0.1, -0.1])
             cube([3.75, (xiao_y - 0.3) - (bay_end_y - 0.1), 3.6]);
@@ -427,6 +438,12 @@ module main_fuselage() {
         lcd_window_cut();
         usb_tunnel_cut();
         port_controls_cut();
+
+        // wire trench from battery slot to the BAT pads + solder pocket under the pads
+        translate([-5.4, bay_end_y - 0.1, -1.0])
+            cube([10.8, (xiao_y + xiao_l - 11.7) - (bay_end_y - 0.1), 1.1]);
+        translate([-6.0, xiao_y + xiao_l - 11.7, -1.0])
+            cube([12.0, 5.0, 1.1]);
 
         for (sx = [-1, 1])
             translate([sx * (lcd_hole_dx/2), -0.5, lcd_hole_z_off])
