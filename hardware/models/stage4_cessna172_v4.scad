@@ -1,5 +1,8 @@
 // =========================================================
-// STAGE 4 (v6): CESSNA 172 ENCLOSURE (XIAO ESP32-S3 + LIPO)
+// STAGE 4 (v7): CESSNA 172 ENCLOSURE (XIAO ESP32-S3 + LIPO)
+// Changes vs v6 (v7):
+//   - Battery sits on double-sided tape: tape_t (default 1.5 mm) lifts the cell, so the
+//     lips, bay height, lead slot and ghost cell all follow tape_t. Change tape_t only.
 // Changes vs v5 (v6, less boxy fuselage):
 //   - Bottom chines rounded (r=6 outside / r=4 inside) so the belly isn't a sharp box edge.
 //   - Plan view tapers from y=68 into a rounded nose; rear vertical corners rounded (r=3).
@@ -29,7 +32,7 @@
 $fn = 32;
 
 // "preview" | "export_fuselage" | "export_roof_cap" | "export_wing_left" | "export_wing_right"
-mode = "preview";
+mode = "export_fuselage";
 
 // --- MASTER DIMENSIONS & TOLERANCES ---
 wall = 2.0;
@@ -64,17 +67,19 @@ lipo_bay_y = lcd_pcb_back_y + lcd_pin_keepout + lcd_wire_gap;   // 26.9
 lipo_bay_l = lipo_l + 2*lipo_tol;                               // 36.8
 lipo_bay_w = lipo_w + 2*lipo_tol;                               // 29.8
 bay_wall = 1.5;
-bay_h = 7.0;
+tape_t = 1.5;        // [A7] double-sided tape thickness under the cell (compresses a bit)
+cell_top = tape_t + lipo_h;   // 6.3 mm with default tape
 bay_r = 2.5;
 bay_center_y = lipo_bay_y + lipo_bay_l/2;
 bay_end_y = lipo_bay_y + lipo_bay_l + bay_wall;                 // 65.2
 lip_ov = 1.2;        // lip overhang past bay wall (0.8 mm over the cell edge)
-lip_z0 = 4.9;        // hook lip underside at wall; rises 45 deg inward (cell top = 5.0)
-lip_flat_z = 5.4;    // ramp-lip flat underside height (cell top = 5.0, ~0.4 mm air)
+lip_z0 = cell_top - 0.1;       // hook lip underside at wall; rises 45 deg inward
+lip_flat_z = cell_top + 0.4;   // ramp-lip flat underside (~0.4 mm air over the cell)
+bay_h = lip_flat_z + 1.6;      // wall top = ramp finishes at 45 deg (8.3 mm with default tape)
 lip_len = 8.0;
 lip_dy = 8.0;        // lips at bay centre +/- this
 slot_w = 10.0;       // [A2] lead slot, centred on nose end of bay
-slot_z0 = 1.0;
+slot_z0 = tape_t + 0.7;   // leads leave roughly mid-thickness of the cell
 slot_h = 2.6;
 
 // --- 3. XIAO ESP32-S3 ---
@@ -553,7 +558,7 @@ module ghost_electronics() {
         color("Gold", 0.8) translate([-8.89, 0.23, -lcd_pin_keepout]) cube([17.78, 2.54, lcd_pin_keepout]);
     }
     color("Orange", 0.6)
-        translate([-lipo_w/2, lipo_bay_y + lipo_tol, 0.2])
+        translate([-lipo_w/2, lipo_bay_y + lipo_tol, tape_t])
             cube([lipo_w, lipo_l, lipo_h]);
     color("SteelBlue", 0.8)
         translate([-xiao_w/2, xiao_y, xiao_z])
@@ -575,10 +580,10 @@ if (mode == "preview") {
 } else if (mode == "export_fuselage") {
     main_fuselage();
 } else if (mode == "export_roof_cap") {
-    // upside-down: deck face on bed, standoffs point up. Needs supports under the deck.
-    translate([0, 0, inner_h + wall + wing_t + 0.3])   // airfoil peaks at ~7.3
-        rotate([180, 0, 0])
-            roof_cap();
+    // right-side up: MPU standoff tips on the bed, curved roof/airfoil faces up (no support
+    // on the visible surfaces). Only the 3 mm gap under the deck needs support.
+    translate([0, 0, -(inner_h - mpu_standoff_h)])
+        roof_cap();
 } else if (mode == "export_wing_right") {
     translate([-outer_w/2, -wing_y, -(inner_h + wall)])
         single_wing(1);
@@ -594,5 +599,6 @@ if (mode == "preview") {
 // [A3] USB cable plug overmould <= 12 x 6.5 mm (measure yours; typical 10-12 x 5-7).
 // [A4] XIAO USB-C centre is 2.6 mm above the board bottom.
 // [A5] XIAO battery pads sit in the open centre (13 mm wide) between the rails - verify with the real board.
+// [A7] Double-sided tape 1.5 mm under the LiPo (set tape_t; lips/bay/slot follow).
 // [A6] 36 mm LiPo length includes any protection board / tape at the lead end.
 // =========================================================
