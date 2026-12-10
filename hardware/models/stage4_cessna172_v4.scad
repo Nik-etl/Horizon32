@@ -1,6 +1,20 @@
 // =========================================================
-// STAGE 4 (v4): CESSNA 172 ENCLOSURE (XIAO ESP32-S3 + LIPO)
-// Changes vs v3:
+// STAGE 4 (v6): CESSNA 172 ENCLOSURE (XIAO ESP32-S3 + LIPO)
+// Changes vs v5 (v6, less boxy fuselage):
+//   - Bottom chines rounded (r=6 outside / r=4 inside) so the belly isn't a sharp box edge.
+//   - Plan view tapers from y=68 into a rounded nose; rear vertical corners rounded (r=3).
+//   - Side profile: convex corners rounded (r=2.5) except the roof line, which stays crisp
+//     where the roof cap seats.  Roof-cap deck gets matching rounded rear corners.
+//   - Wall stays >= ~1.8 mm everywhere; internals/pockets are unchanged.
+// Changes vs v4 (v5):
+//   - USB-C tunnel 14 x 8 -> 12 x 6.5 mm (set usb_plug_w / usb_plug_h to your cable).
+//   - Battery lips: port side = hook (45 deg underside, tight to the cell top);
+//     starboard side = flipped: flat underside + 45 deg ramp on top so the cell's
+//     second edge presses in. Lips now sit ~0.1-0.3 mm above the cell, not 1.5 mm.
+//   - Wings: real airfoil curve (round nose, flat bottom), leading edge kept nearly
+//     straight on the tapered outer panel, rounded tip cap. Root is unchanged, so it
+//     still matches the roof-cap carry-through exactly.
+// Changes vs v3 (carried over from v4):
 //   - Battery: strap slots removed. Two retaining lips per long wall (45 deg
 //     underside = no supports) + closed wire slot at nose end. Use foam tape on floor.
 //   - XIAO: sits on 2 side rails (1.5 mm) so battery solder joints/wires fit under it;
@@ -15,7 +29,7 @@
 $fn = 32;
 
 // "preview" | "export_fuselage" | "export_roof_cap" | "export_wing_left" | "export_wing_right"
-mode = "export_fuselage";
+mode = "preview";
 
 // --- MASTER DIMENSIONS & TOLERANCES ---
 wall = 2.0;
@@ -55,7 +69,8 @@ bay_r = 2.5;
 bay_center_y = lipo_bay_y + lipo_bay_l/2;
 bay_end_y = lipo_bay_y + lipo_bay_l + bay_wall;                 // 65.2
 lip_ov = 1.2;        // lip overhang past bay wall (0.8 mm over the cell edge)
-lip_z0 = 5.3;        // lip underside at wall (cell top = 0.2 + 4.8 = 5.0)
+lip_z0 = 4.9;        // hook lip underside at wall; rises 45 deg inward (cell top = 5.0)
+lip_flat_z = 5.4;    // ramp-lip flat underside height (cell top = 5.0, ~0.4 mm air)
 lip_len = 8.0;
 lip_dy = 8.0;        // lips at bay centre +/- this
 slot_w = 10.0;       // [A2] lead slot, centred on nose end of bay
@@ -70,8 +85,8 @@ xiao_y = lipo_bay_y + lipo_bay_l + 3.0;       // 66.7
 xiao_z = 1.5;                                  // board bottom height (rails)
 xiao_rail_w = 2.6;
 inner_l = xiao_y + xiao_l + 1.3;               // 89.0
-usb_plug_w = 14.0;                             // [A3]
-usb_plug_h = 8.0;
+usb_plug_w = 12.0;                             // [A3]
+usb_plug_h = 6.5;
 usb_col_wall = 2.1;
 usb_cz = xiao_z + 2.6;                         // [A4] connector centre height
 usb_col_y0 = 91.0;
@@ -129,12 +144,18 @@ module rounded_rect_2d(w, l, r) {
     }
 }
 
+// NACA-00xx style thickness curve on top, flat bottom (prints flat). 2D x runs
+// TE (x=0) -> nose (x=chord); 2D y is height. A 0.6 mm trailing edge keeps it printable.
+function af_s(u) = 5*(0.2969*sqrt(u) - 0.1260*u - 0.3516*u*u + 0.2843*u*u*u - 0.1036*u*u*u*u) / 0.489;
 module airfoil_2d(chord, thickness) {
-    hull() {
-        translate([chord - thickness/2, thickness/2]) circle(d = thickness);
-        translate([chord * 0.65, thickness * 0.55])   circle(d = thickness * 0.9);
-        translate([1.0, 0.8])                         circle(r = 0.8);
-    }
+    n = 28;
+    te = 0.6;
+    polygon(concat(
+        [[chord, 0]],
+        [for (i = [0:n]) let(u = (i/n) * (i/n))   // cosine-ish spacing: dense near the nose
+            [chord*(1 - u), thickness*af_s(u) + te*u]],
+        [[0, 0]]
+    ));
 }
 
 // =========================================================
@@ -156,16 +177,24 @@ module rounded_battery_bay() {
 
 module bay_lip(side, yc) {
     x0 = side * lipo_bay_w/2;
+    // side = -1 (port): HOOK. 45 deg underside (prints without supports), tip close to cell top.
+    // side = +1 (starboard): FLIPPED. Flat underside + 45 deg ramp on top so the cell edge
+    //                        can be pressed down past it after hooking the port side first.
+    pts = (side < 0)
+        ? [[x0 + side*0.3, lip_z0],
+           [x0,            lip_z0],
+           [x0 - side*lip_ov, lip_z0 + lip_ov],
+           [x0 - side*lip_ov, bay_h],
+           [x0 + side*0.3, bay_h]]
+        : [[x0 + side*0.3, lip_flat_z],
+           [x0 - side*lip_ov, lip_flat_z],
+           [x0 - side*lip_ov, lip_flat_z + 0.6],
+           [x0 - side*(lip_ov - 1.0), bay_h],
+           [x0 + side*0.3, bay_h]];
     translate([0, yc + lip_len/2, 0])
         rotate([90, 0, 0])
             linear_extrude(height = lip_len)
-                polygon([
-                    [x0 + side*0.3, lip_z0],
-                    [x0,            lip_z0],
-                    [x0 - side*lip_ov, lip_z0 + lip_ov],
-                    [x0 - side*lip_ov, bay_h],
-                    [x0 + side*0.3, bay_h]
-                ]);
+                polygon(pts);
 }
 
 // =========================================================
@@ -205,6 +234,78 @@ module usb_collar_add() {
 module usb_tunnel_cut() {
     translate([0, xiao_y + xiao_l + 0.3, usb_cz - usb_plug_h/2])
         usbc_pill_cutout(w = usb_plug_w, h = usb_plug_h, depth = 20);
+}
+
+// =========================================================
+// FUSELAGE SHAPING (rounded chines, tapered plan, softened side corners)
+// =========================================================
+chine_r   = 6.0;     // outer belly radius
+taper_y   = 68.0;    // plan taper starts here (end of the roof cap)
+nose_cx   = 7.0;     // nose circle centres (x = +/- this)
+nose_cy   = 93.0;
+nose_r    = 5.0;
+rear_r    = 3.0;     // rear vertical corner radius
+side_r    = 2.5;     // side-profile corner softening
+
+module section_outer_2d() {          // X-Z cross-section (extruded along Y)
+    hull() {
+        for (sx = [-1, 1]) translate([sx*(outer_w/2 - chine_r), -wall + chine_r]) circle(r = chine_r);
+        translate([-outer_w/2, 4]) square([outer_w, 60]);
+    }
+}
+module section_inner_2d() {
+    ir = chine_r - wall;
+    hull() {
+        for (sx = [-1, 1]) translate([sx*(inner_w/2 - ir), ir]) circle(r = ir);
+        translate([-inner_w/2, 4]) square([inner_w, 60]);
+    }
+}
+module plan_outer_2d() {             // X-Y plan view
+    hull() {
+        for (sx = [-1, 1]) translate([sx*(outer_w/2 - rear_r), -wall + rear_r]) circle(r = rear_r);
+        translate([-outer_w/2, 30]) square([outer_w, taper_y - 30]);
+        for (sx = [-1, 1]) translate([sx*nose_cx, nose_cy]) circle(r = nose_r);
+    }
+}
+module plan_inner_2d() { offset(r = -wall) plan_outer_2d(); }
+
+module extrude_section(h = 140) {    // X-Z shape -> solid running along Y
+    translate([0, 115, 0]) rotate([90, 0, 0]) linear_extrude(height = h) children();
+}
+module extrude_plan() {              // X-Y shape -> solid running along Z
+    translate([0, 0, -5]) linear_extrude(height = 70) children();
+}
+
+module fuselage_side_smooth_2d() {
+    union() {
+        offset(r = side_r) offset(delta = -side_r) fuselage_side_2d();
+        // keep the roof line crisp where the cap seats
+        intersection() {
+            fuselage_side_2d();
+            translate([-wall - 1, 28]) square([wall + 1 + taper_y, 40]);
+        }
+    }
+}
+
+module shell_outer() {
+    intersection() {
+        translate([-outer_w/2, 0, 0]) rotate([90, 0, 90])
+            linear_extrude(height = outer_w) fuselage_side_smooth_2d();
+        extrude_section() section_outer_2d();
+        extrude_plan() plan_outer_2d();
+    }
+}
+module shell_inner() {
+    intersection() {
+        translate([-inner_w/2, 0, 0]) rotate([90, 0, 90])
+            linear_extrude(height = inner_w)
+                union() {
+                    fuselage_inner_2d();
+                    translate([0, inner_h - 10]) square([inner_l - 22, 15]);
+                }
+        extrude_section() section_inner_2d();
+        extrude_plan() plan_inner_2d();
+    }
 }
 
 // =========================================================
@@ -289,19 +390,10 @@ module lcd_window_cut() {
 module main_fuselage() {
     difference() {
         union() {
-            // Hollow shell
+            // Hollow shell (rounded / tapered)
             difference() {
-                translate([-outer_w/2, 0, 0])
-                    rotate([90, 0, 90])
-                        linear_extrude(height = outer_w)
-                            fuselage_side_2d();
-                translate([-inner_w/2, 0, 0])
-                    rotate([90, 0, 90])
-                        linear_extrude(height = inner_w)
-                            union() {
-                                fuselage_inner_2d();
-                                translate([0, inner_h - 10]) square([inner_l - 22, 15]);
-                            }
+                shell_outer();
+                shell_inner();
             }
 
             // LCD guide channels (fused to side walls) + standoffs
@@ -363,8 +455,13 @@ module roof_cap() {
 
     difference() {
         union() {
-            translate([-outer_w/2, roof_start_y, inner_h])
-                cube([outer_w, roof_end_y - roof_start_y, wall]);
+            hull() {
+                for (sx = [-1, 1])
+                    translate([sx*(outer_w/2 - 4), roof_start_y + 4, inner_h])
+                        cylinder(r = 4, h = wall);
+                translate([-outer_w/2, roof_end_y - 0.01, inner_h])
+                    cube([outer_w, 0.01, wall]);
+            }
             wing_carry_through();
 
             // MPU standoffs under deck
@@ -405,21 +502,38 @@ module roof_cap() {
 // =========================================================
 module single_wing(side = 1) {
     wing_z_base = inner_h + wall;
+    tip_off = (wing_root_chord - wing_tip_chord) * 0.7;  // leading edge stays nearly straight
+    cap_chord = wing_tip_chord * 0.7;
+    cap_t = wing_t * 0.7 * 0.5;
     mirror([side == -1 ? 1 : 0, 0, 0]) {
         translate([outer_w/2, wing_y, wing_z_base]) {
+            // constant-chord inner panel
             rotate([90, 0, 90])
                 linear_extrude(height = wing_half_span * 0.5)
                     airfoil_2d(wing_root_chord, wing_t);
 
+            // tapered outer panel
             hull() {
                 translate([wing_half_span * 0.5, 0, 0])
                     rotate([90, 0, 90])
                         linear_extrude(height = 0.1)
                             airfoil_2d(wing_root_chord, wing_t);
-                translate([wing_half_span - 0.1, (wing_root_chord - wing_tip_chord) * 0.6, 0])
+                translate([wing_half_span - 4.0, tip_off, 0])
                     rotate([90, 0, 90])
                         linear_extrude(height = 0.1)
                             airfoil_2d(wing_tip_chord, wing_t * 0.7);
+            }
+
+            // rounded tip cap
+            hull() {
+                translate([wing_half_span - 4.0, tip_off, 0])
+                    rotate([90, 0, 90])
+                        linear_extrude(height = 0.1)
+                            airfoil_2d(wing_tip_chord, wing_t * 0.7);
+                translate([wing_half_span - 0.1, tip_off + (wing_tip_chord - cap_chord) * 0.6, 0])
+                    rotate([90, 0, 90])
+                        linear_extrude(height = 0.1)
+                            airfoil_2d(cap_chord, cap_t);
             }
 
             // spar tongue, bottom flush with wing bottom
@@ -462,7 +576,7 @@ if (mode == "preview") {
     main_fuselage();
 } else if (mode == "export_roof_cap") {
     // upside-down: deck face on bed, standoffs point up. Needs supports under the deck.
-    translate([0, 0, inner_h + wall + wing_t])
+    translate([0, 0, inner_h + wall + wing_t + 0.3])   // airfoil peaks at ~7.3
         rotate([180, 0, 0])
             roof_cap();
 } else if (mode == "export_wing_right") {
@@ -477,7 +591,7 @@ if (mode == "preview") {
 // ASSUMPTIONS
 // [A1] LCD chamfer 1.5 mm on sides/bottom of the rear window.
 // [A2] LiPo leads leave the nose-end edge, centred, within a 10 mm wide slot; lead length >= 25 mm.
-// [A3] USB cable plug overmould <= 14 x 8 mm.
+// [A3] USB cable plug overmould <= 12 x 6.5 mm (measure yours; typical 10-12 x 5-7).
 // [A4] XIAO USB-C centre is 2.6 mm above the board bottom.
 // [A5] XIAO battery pads sit in the open centre (13 mm wide) between the rails - verify with the real board.
 // [A6] 36 mm LiPo length includes any protection board / tape at the lead end.
