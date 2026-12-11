@@ -1,13 +1,13 @@
-
+// v12.3
 // "preview" | "export_fuselage" | "export_roof_cap" | "export_wing_left" | "export_wing_right"
-// | "export_mpu_spacers"
-mode = "export_mpu_spacers";
+// | "export_mpu_spacers" | "export_screw_plugs" | "export_spar_fit_test"
+mode = "export_spar_fit_test";
 $fn = (mode == "preview") ? 32 : 64;
 
 // --- MASTER DIMENSIONS & TOLERANCES ---
 wall = 2.0;
 tol = 0.35;
-body_tol = 0.15;
+body_tol = 0.25;       // was 0.15: printed pockets came out ~0.2-0.3 undersize
 m25_tap_d = 2.2;
 m25_clear_d = 2.8;
 
@@ -25,15 +25,22 @@ lcd_hole_dx = 21.20;
 lcd_hole_z_off = 8.40;
 lcd_active = 23.40;
 lcd_active_z_off = 16.29;
-lcd_pcb_back_y = 0.4 + lcd_total_t;   // 5.9
-lcd_chamfer = 1.5;                    // [A1] window outer-edge chamfer
+lcd_pcb_t = 1.6;                      // PCB thickness (assumed)
+lcd_glass_proud = 3.5;                // glass front above the PCB front face (measured)
+lcd_glass_w = 26.16;                  // from the LCD drawing
+lcd_glass_h = 29.22;                  // from the drawing; its bottom 4.49 mm is the black non-display strip
+lcd_glass_z0 = 11.80;                 // drawing: glass bottom 11.80 above PCB bottom = 16.29 (display) - 4.49 (strip). Top = 41.02 < PCB 41.24 < roof 41.6
+glass_clear = 0.25;                   // window clearance per side
+lcd_pcb_front_y = -wall + lcd_glass_proud;   // 1.5 -> glass front is flush with the outer rear face
+lcd_pcb_back_y = lcd_pcb_front_y + lcd_pcb_t; // 3.1
+lcd_chamfer = 0.0;                    // glass is flush now - no chamfer
 
 // --- 2. LiPo (29 x 36 x 4.8) ---
 lipo_w = 29.0;
 lipo_l = 36.0;
 lipo_h = 4.8;
 lipo_tol = 0.4;
-lipo_bay_y = lcd_pcb_back_y + lcd_pin_keepout + lcd_wire_gap;   // 26.9
+lipo_bay_y = 26.9;     // FIXED (was derived from the LCD): keeps the whole layout; wire gap behind the pins is now 2.8 mm bigger
 lipo_bay_l = lipo_l + 2*lipo_tol;                               // 36.8
 lipo_bay_w = lipo_w + 2*lipo_tol;                               // 29.8
 bay_wall = 1.5;
@@ -60,6 +67,7 @@ xiao_y = lipo_bay_y + lipo_bay_l + 3.0;       // 66.7
 xiao_z = 1.5;                                  // board bottom height (rails)
 xiao_rail_w = 2.6;
 inner_l = xiao_y + xiao_l + 1.3;               // 89.0
+landing = 2.5;                                 // flat wall-top landing before the windshield slope starts
 usb_plug_w = 12.0;                             // [A3]
 usb_plug_h = 6.5;
 usb_protrude = 1.527;                          // mouth past PCB edge (measured; datasheet 1.80 less 0.273 offset)
@@ -74,12 +82,14 @@ usb_cz = xiao_z + usb_conn_bottom + usb_conn_h/2;   // = 4.48
 // --- 4. MPU-6050 ---
 mpu_l = 25.5;
 mpu_w = 17.9;
-mpu_hole_dx = 12.1;
+mpu_hole_dx = 13.1;       // user-corrected
 mpu_hole_dy = 20.5;
-mpu_standoff_h = 3.0;
+mpu_standoff_h = 1.5;       // half size (user)
 mpu_center_y = 48.5;     // holes at y 38.25 / 58.75 - both clear of the spar slot (43.65..56.35)
 spacer_d = 5.0;
-mpu_tap_depth = 4.0;     // blind tap hole into the roof cap. M2.5 x 8: 8 - 1.6 PCB - 3.0 spacer
+mpu_tap_depth = 3.5;     // M2.5 x 6 only: 6 - 1.6 PCB - 1.5 spacer = 2.9 mm thread + 0.6 mm slack;
+                         // >= 3.5 mm plastic left above the holes. (M2.5 x 4 would give only 0.9 mm - don't.)
+mpu_tap_d = 2.35;        // printed holes shrink; 2.2 was too tight     // blind tap hole into the roof cap. M2.5 x 8: 8 - 1.6 PCB - 3.0 spacer
                          // = 3.4 mm thread; >= 3.0 mm plastic left above the front pair.
 
 // --- 5. Button & slide switch (port wall) ---
@@ -98,12 +108,17 @@ wing_t = 7.0;
 wing_y = 26.0;
 spar_w = 12.0;       // chordwise (was 14, see notes)
 spar_h = 4.0;
-spar_insert = 15.0;
+spar_insert = 17.0;      // was 15: longer engagement = less tilt (tongues end 2 mm short of each other at the centre)
+spar_fit = 0.25;         // clearance per side, tongue vs slot (was 0.35 = ~2.7 mm droop at the tip). Tune with export_spar_fit_test
 spar_u0 = 18.0;      // spar start measured from trailing edge
 
 // --- 7. Roof cap screws (x = +/- screw_x) ---
 screw_x = inner_w/2 - 3.0;     // 13
 screw_ys = [10, 60];           // y=60 pair sits in counterbores in the airfoil carry-through
+cb_d = 5.2;                    // screw head well / divot diameter (pan head ~4.6-5.0)
+cb_depth = 1.0;                // divot depth in the 2 mm deck (y=10 pair)
+head_h = 1.8;                  // screw head height (assumed)
+plug_clear = 0.2;              // radial clearance of the flush plugs
 
 // =========================================================
 // HELPERS
@@ -283,8 +298,12 @@ module shell_outer() {
 // continued down to z = 9; from there to the nose wall the ceiling is a short (~5 mm) flat bridge.
 module printable_ceiling_2d() {   // (y, z) plane
     z_end = 9.0;
-    y_end = 67 + (37.5 - z_end) / 1.76;
-    polygon([[-10, -10], [120, -10], [120, z_end], [y_end, z_end], [67, 37.5], [67, 70], [-10, 70]]);
+    y0 = inner_l - 22 + landing;  y1 = inner_l - 12 + landing;      // windshield top / base (y)
+    z0 = inner_h;                 z1 = 24;                           // windshield top / base (z)
+    dy = y1 - y0;  dz = z0 - z1;  L = sqrt(dy*dy + dz*dz);
+    py = y0 - wall*dz/L;  pz = z0 - wall*dy/L;                       // inner face of the windshield wall
+    y_end = py + (pz - z_end) * dy / dz;
+    polygon([[-10, -10], [120, -10], [120, z_end], [y_end, z_end], [py, pz], [py, 70], [-10, 70]]);
 }
 module shell_inner() {
     intersection() {
@@ -310,8 +329,8 @@ module fuselage_side_2d() {
         [nose_face, -0.5],
         [nose_face, 11],                 // flat vertical nose face (USB-C goes through here)
         [nose_face - 3.0, 17.5],         // upper cowling
-        [inner_l - 12, 24],              // base of windshield
-        [inner_l - 22, inner_h],         // top of windshield
+        [inner_l - 12 + landing, 24],    // base of windshield
+        [inner_l - 22 + landing, inner_h], // top of windshield (flat landing y = 67 .. 69.5)
         [-wall, inner_h]
     ]);
 }
@@ -372,19 +391,20 @@ module port_controls_cut() {
 // LCD WINDOW with 45 deg outer chamfer on sides + bottom (top is covered by roof deck)
 // =========================================================
 module lcd_window_cut() {
-    ww = lcd_active + 2*tol;
-    z0 = lcd_active_z_off - tol;
+    ww = lcd_glass_w + 2*glass_clear;
+    z0 = lcd_glass_z0 - glass_clear;
     ch = lcd_chamfer;
-    // straight part
     translate([-ww/2, -wall - 1, z0])
         cube([ww, wall + 2, inner_h]);
-    // chamfer (45 deg): wide at outer face (y=-wall), narrow at y=-wall+ch
-    hull() {
-        translate([-(ww/2 + ch + 0.5), -wall - 0.5, z0 - ch - 0.5])
-            cube([ww + 2*ch + 1.0, 0.01, inner_h + 10]);
-        translate([-ww/2, -wall + ch, z0])
-            cube([ww, 0.01, inner_h + 10]);
-    }
+    if (ch > 0)
+        hull() {
+            translate([-(ww/2 + ch + 0.5), -wall - 0.5, z0 - ch - 0.5])
+                cube([ww + 2*ch + 1.0, 0.01, inner_h + 10]);
+            translate([-ww/2, -wall + ch, z0])
+                cube([ww, 0.01, inner_h + 10]);
+        }
+    // relief in the wall's inner face for the solder joints standing 1.5 mm proud of the PCB (header pins)
+    translate([-9.7, -0.6, -0.1]) cube([19.4, 0.7, 3.7]);
 }
 
 // =========================================================
@@ -443,13 +463,13 @@ module main_fuselage() {
             cube([12.0, 5.0, 1.1]);
 
         for (sx = [-1, 1])
-            translate([sx * (lcd_hole_dx/2), -0.5, lcd_hole_z_off])
+            translate([sx * (lcd_hole_dx/2), -1.0, lcd_hole_z_off])      // blind: leaves 1.0 mm on the outside
                 rotate([-90, 0, 0])
-                    cylinder(d = m25_tap_d, h = lcd_pcb_back_y);
+                    cylinder(d = m25_tap_d, h = lcd_pcb_front_y + 1.0 + 0.5);
 
         for (sx = [-1, 1], sy = screw_ys)
-            translate([sx * screw_x, sy, inner_h - 4.5])
-                cylinder(d = m25_tap_d, h = 5.0);
+            translate([sx * screw_x, sy, inner_h - 5.6])      // deep enough for the recessed y=10 pair
+                cylinder(d = m25_tap_d, h = 6.0);
     }
 }
 
@@ -463,9 +483,10 @@ module wing_carry_through() {
                 airfoil_2d(wing_root_chord, wing_t);
 }
 
-module roof_cap() {
+module roof_cap(sc = spar_fit) {
     roof_start_y = -wall - 3.3;      // 3.3 mm rear sunhood overhang
-    roof_end_y   = inner_l - 22;     // 67
+    roof_end_y   = inner_l - 22 + landing;   // 69.5 = windshield top edge
+    ws_shift     = wall * 10 / 17.6;         // keeps the cap's front face in the windshield's plane
 
     difference() {
         union() {
@@ -474,23 +495,25 @@ module roof_cap() {
                     translate([sx*(outer_w/2 - 4), roof_start_y + 4, inner_h])
                         cylinder(r = 4, h = wall);
                 translate([-outer_w/2, roof_end_y - 0.01, inner_h])
-                    cube([outer_w, 0.01, wall]);
+                    cube([outer_w, 0.01, 0.01]);
+                translate([-outer_w/2, roof_end_y - ws_shift - 0.01, inner_h + wall - 0.01])
+                    cube([outer_w, 0.01, 0.01]);
             }
             wing_carry_through();
         }
 
         // Spar through-slot (also cuts 0.35 mm into the deck so the flat-bottom tongue fits)
         translate([-outer_w/2 - 1,
-                   wing_y + spar_u0 - tol,
-                   inner_h + wall - tol])
-            cube([outer_w + 2, spar_w + 2*tol, spar_h + 2*tol]);
+                   wing_y + spar_u0 - sc,
+                   inner_h + wall - sc])
+            cube([outer_w + 2, spar_w + 2*sc, spar_h + 2*sc]);
 
         // MPU tap holes (blind, from the deck underside up into the airfoil carry-through)
         for (sx = [-1, 1], sy = [-1, 1])
             translate([sx * (mpu_hole_dx/2),
                        mpu_center_y + sy * (mpu_hole_dy/2),
                        inner_h - 0.5])
-                cylinder(d = m25_tap_d, h = mpu_tap_depth + 0.5);
+                cylinder(d = mpu_tap_d, h = mpu_tap_depth + 0.5);
 
         // Screw clearance holes through the 2 mm deck
         for (sx = [-1, 1], sy = screw_ys)
@@ -500,7 +523,23 @@ module roof_cap() {
         // Counterbores (head wells) through the airfoil carry-through for the y=60 pair
         for (sx = [-1, 1])
             translate([sx * screw_x, 60, inner_h + wall])
-                cylinder(d = 5.0, h = wing_t + 2);
+                cylinder(d = cb_d, h = wing_t + 2);
+        // Divots on the deck for the y=10 pair: head sits cb_depth below the top surface
+        for (sx = [-1, 1])
+            translate([sx * screw_x, 10, inner_h + wall - cb_depth])
+                cylinder(d = cb_d, h = cb_depth + 1);
+    }
+}
+
+// =========================================================
+// FLUSH PLUG for the y=60 screw wells: top follows the airfoil exactly (intersect with the carry-through).
+// Print upright, flat bottom down. Glue / light press fit. Sits above the screw head.
+// =========================================================
+module screw_plug(sx = 1) {
+    intersection() {
+        translate([sx * screw_x, 60, inner_h + wall + head_h + 0.3])
+            cylinder(d = cb_d - plug_clear, h = wing_t + 2);
+        wing_carry_through();
     }
 }
 
@@ -566,8 +605,9 @@ module single_wing(side = 1) {
 // =========================================================
 module ghost_electronics() {
     translate([0, lcd_pcb_back_y, 0]) rotate([90, 0, 0]) {
-        color("DarkSlateGray", 0.5) translate([-lcd_pcb_w/2, 0, 0]) cube([lcd_pcb_w, lcd_pcb_l, 1.6]);
-        color("Cyan", 0.6) translate([-lcd_active/2, lcd_active_z_off, lcd_total_t]) cube([lcd_active, lcd_active, 0.5]);
+        color("DarkSlateGray", 0.5) translate([-lcd_pcb_w/2, 6.10, 0]) cube([lcd_pcb_w, lcd_pcb_l - 6.10, lcd_pcb_t]);
+        color("DarkSlateGray", 0.5) translate([-10.6, 0, 0]) cube([21.2, 6.11, lcd_pcb_t]);   // lower tab
+        color("Cyan", 0.6) translate([-lcd_glass_w/2, lcd_glass_z0, lcd_pcb_t]) cube([lcd_glass_w, lcd_glass_h, lcd_glass_proud]);
         color("Gold", 0.8) translate([-8.89, 0.23, -lcd_pin_keepout]) cube([17.78, 2.54, lcd_pin_keepout]);
     }
     color("Orange", 0.6)
@@ -593,6 +633,7 @@ if (mode == "preview") {
         for (sx = [-1, 1], sy = [-1, 1])
             translate([sx * (mpu_hole_dx/2), mpu_center_y + sy * (mpu_hole_dy/2), inner_h - mpu_standoff_h])
                 mpu_spacer();
+    color("White", 0.9) for (sx = [-1, 1]) screw_plug(sx);
     ghost_electronics();
 } else if (mode == "export_fuselage") {
     translate([0, 0, wall])        // belly at z = 0
@@ -601,6 +642,18 @@ if (mode == "preview") {
     // deck-down: flat deck underside on the bed, airfoil carry-through up. No supports.
     translate([0, 0, -inner_h])
         roof_cap();
+} else if (mode == "export_spar_fit_test") {
+    // slot block cut with ZERO clearance (exact 12 x 4); stubs are undersized by 2*c. Left -> right: c = 0.10 .. 0.30
+    translate([0, 0, -inner_h])
+        intersection() { roof_cap(0); translate([-8, 40, inner_h - 1]) cube([16, 20, 20]); }
+    for (i = [0:4])
+        translate([-8 + i * (spar_w + 2), -20, 0])
+            let(c = 0.10 + 0.05 * i)
+                translate([c, 0, c]) cube([spar_w - 2*c, 14, spar_h - 2*c]);
+} else if (mode == "export_screw_plugs") {
+    for (i = [0:1])
+        translate([i * 8, 0, -(inner_h + wall + head_h + 0.3)])
+            screw_plug(1);
 } else if (mode == "export_mpu_spacers") {
     // 4 + 2 spares
     for (i = [0:5])
@@ -616,7 +669,7 @@ if (mode == "preview") {
 
 // =========================================================
 // ASSUMPTIONS
-// [A1] LCD chamfer 1.5 mm on sides/bottom of the rear window.
+// [A1] LCD glass flush with the outer rear face; LCD screws are M2.5 x 4 (NOT 6: a 6 mm screw would poke out of the rear).
 // [A2] LiPo leads leave the nose-end edge, centred, within a 10 mm wide slot; lead length >= 25 mm.
 // [A3] USB cable plug overmould <= 12 x 6.5 mm (measure yours; typical 10-12 x 5-7).
 // [A4] RESOLVED: USB-C bottom 1.4 mm above PCB bottom, shell height 3.16 mm, centred on the PCB
@@ -632,7 +685,7 @@ if (mode == "preview") {
 //   USB opening roof (rounded), switch/button pocket roofs (14.3 mm bridge), ~5 mm flat nose
 //   ceiling at z = 9, 1.2-1.6 mm tongues/lips, ~2 mm flat under each LCD standoff.
 // Roof cap: deck-down. Only the 12.7 mm spar-slot roof bridges.
-// MPU spacers: upright. Assembly: M2.5 x 8 screw from below through MPU hole + spacer into the
-//   roof cap. Do NOT use 10 mm (5.4 mm thread would leave only ~1.6 mm plastic over the front pair).
+// MPU spacers (1.5 mm): upright. Assembly: M2.5 x 6 screw from below through MPU hole + spacer into the
+//   roof cap (2.9 mm thread). Do NOT use M2.5 x 4 (0.9 mm thread).
 // Wings: flat, no support.
 // =========================================================
