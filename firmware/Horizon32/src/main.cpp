@@ -10,6 +10,15 @@
 #include "DisplayDriver.h"
 #include "PfdRenderer.h"
 
+/*
+  --- TODO ---
+  interrupt from switch: 
+
+  - configure pull up to GPIO
+  - init interrupt rising edge to enter deep sleep and falling to wakeup
+  - investigate interrupt overlap and priority
+*/
+
 // --- Hardware & Modules ---
 Adafruit_MPU6050  mpu;
 DisplayDriver     display;
@@ -20,6 +29,7 @@ QueueHandle_t     rawSensorQueue;
 QueueHandle_t     sensorMailbox;
 QueueHandle_t     commandQueue;
 SemaphoreHandle_t buttonSemaphore;
+SemaphoreHandle_t sleepSemaphore;
 
 // --- Task Prototypes ---
 void sensorTask(void* pvParameters);
@@ -27,9 +37,16 @@ void calculateTask(void* pvParameters);
 void commandTask(void* pvParameters);
 void displayTask(void* pvParameters);
 
-void ARDUINO_ISR_ATTR buttonISR() {
+// Interrupt for all button presses, the command task handles press logic. 
+void ARDUINO_ISR_ATTR buttonISR() { 
   BaseType_t woken = pdFALSE;
   xSemaphoreGiveFromISR(buttonSemaphore, &woken);
+  portYIELD_FROM_ISR(woken);
+}
+
+void ARDUINO_ISR_ATTR sleepISR() { 
+  BaseType_t woken = pdFALSE;
+  xSemaphoreGiveFromISR(sleepSemaphore, &woken);
   portYIELD_FROM_ISR(woken);
 }
 
@@ -42,6 +59,7 @@ void setup() {
   sensorMailbox   = xQueueCreate(1, sizeof(AttitudeData));
   commandQueue    = xQueueCreate(5, sizeof(SystemCommand));
   buttonSemaphore = xSemaphoreCreateBinary();
+  sleepSemaphore = xSemaphoreCreateBinary();
 
   // 2. Init I2C & MPU-6050
   Wire.begin(SDA_PIN, SCL_PIN);
@@ -61,12 +79,16 @@ void setup() {
     while (true) delay(1000);
   }
 
-  // 4. Button Interrupt
+  // 4. Interrupts
   pinMode(BUTTON_PIN, INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(BUTTON_PIN), buttonISR, CHANGE);
+  
+  pinMode(SWITCH_PIN, INPUT_PULLUP);
+  esp_sleep_enable_ext0_wakeup(SWITCH_PIN, LOW); 
+  attachInterrupt(digitalPinToInterrupt(SWITCH_PIN), sleepISR, HIGH);
 
   // 5. Launch FreeRTOS Tasks
-  if (rawSensorQueue && sensorMailbox && commandQueue && buttonSemaphore) {
+  if (rawSensorQueue && sensorMailbox && commandQueue && buttonSemaphore && sleepSemaphore) {
     xTaskCreatePinnedToCore(sensorTask,    "Sensor",    3072, NULL, 3, NULL, 1);
     xTaskCreatePinnedToCore(calculateTask, "Calculate", 4096, NULL, 3, NULL, 1);
     xTaskCreatePinnedToCore(commandTask,   "Command",   2048, NULL, 2, NULL, 1);
@@ -165,6 +187,11 @@ void commandTask(void* pvParameters) {
       }
 
       xQueueReset(buttonSemaphore);
+    }
+    
+    if (xSemaphoreTake(sleepSemaphore, portMAX_DELAY) == pdTRUE) {
+        esp_deep_sleep_start();
+        while (true) delay(1000);
     }
   }
 }
