@@ -15,6 +15,9 @@
   interrupt from switch: 
 
   - investigate interrupt overlap and priority
+    - semaphore timeout needs to be evaluated to stop deadlock while waiting for interrupts: 
+        global state variable with single shared interrupt semaphore, separate task for handling sleep, 3rd option sem or conditional based blocking
+    - edge case if button pressed and held currently switch interrupt will not accomplish anything because code will be looping through button section 
 */
 
 // --- Hardware & Modules ---
@@ -168,8 +171,13 @@ void commandTask(void* pvParameters) {
   bool isTrackingPress    = false;
 
   for (;;) {
-    
-    if (xSemaphoreTake(sleepSemaphore, pdMS_TO_TICKS(20)) == pdTRUE) {
+
+    // 3rd option..?
+    // if (xSemaphoreTake(sleepSemaphore, portMAX_DELAY) == pdTRUE || xSemaphoreTake(buttonSemaphore, portMAX_DELAY) == pdTRUE){
+    //   ; 
+    // }
+
+    if (xSemaphoreTake(sleepSemaphore, portMAX_DELAY) == pdTRUE) {
         Serial.flush();
         esp_sleep_enable_ext0_wakeup(SWITCH_PIN, LOW);
         vTaskDelay(pdMS_TO_TICKS(20));
@@ -177,7 +185,7 @@ void commandTask(void* pvParameters) {
         while (true) delay(1000);
     }
     
-    if (xSemaphoreTake(buttonSemaphore, pdMS_TO_TICKS(20)) == pdTRUE) {
+    if (xSemaphoreTake(buttonSemaphore, portMAX_DELAY) == pdTRUE) {
       vTaskDelay(pdMS_TO_TICKS(20)); // Debounce
       bool isPressed = (digitalRead(BUTTON_PIN) == LOW);
 
