@@ -26,4 +26,5 @@ static_assert(DMA_CHUNK_BYTES <= 32768,     "DMA chunk exceeds ESP32-S3 32 KB ha
 constexpr uint8_t       SDA_PIN       = 8;
 constexpr uint8_t       SCL_PIN       = 9;
 constexpr uint8_t       BUTTON_PIN    = 42;
+constexpr gpio_num_t    SWITCH_PIN    = GPIO_NUM_0;
 constexpr unsigned long I2C_FREQUENCY = 400000; // 400 kHz Fast Mode
