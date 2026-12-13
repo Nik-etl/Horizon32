@@ -1,7 +1,8 @@
-// v12.3
 // "preview" | "export_fuselage" | "export_roof_cap" | "export_wing_left" | "export_wing_right"
 // | "export_mpu_spacers" | "export_screw_plugs" | "export_spar_fit_test"
-mode = "export_spar_fit_test";
+// | "mock_xiao" | "mock_battery" | "test_bay" | "test_xiao_pocket"
+// | "test_controls" | "test_lcd_rear" | "test_cap_rear" | "test_cap_mid" | "test_seat" | "test_nose"
+mode = "export_roof_cap";
 $fn = (mode == "preview") ? 32 : 64;
 
 // --- MASTER DIMENSIONS & TOLERANCES ---
@@ -31,7 +32,9 @@ lcd_glass_w = 26.16;                  // from the LCD drawing
 lcd_glass_h = 29.22;                  // from the drawing; its bottom 4.49 mm is the black non-display strip
 lcd_glass_z0 = 11.80;                 // drawing: glass bottom 11.80 above PCB bottom = 16.29 (display) - 4.49 (strip). Top = 41.02 < PCB 41.24 < roof 41.6
 glass_clear = 0.25;                   // window clearance per side
-lcd_pcb_front_y = -wall + lcd_glass_proud;   // 1.5 -> glass front is flush with the outer rear face
+lcd_recess = 0.8;     // v25: outer skin (sill) in front of the glass, covers the black 4.5 mm strip. 0 = old flush look
+lcd_sill_top = lcd_active_z_off - 0.3;   // 15.99 inner = 17.99 from the belly (the 18 mm of v13)
+lcd_pcb_front_y = -wall + lcd_recess + lcd_glass_proud;   // 1.5 -> glass front is flush with the outer rear face
 lcd_pcb_back_y = lcd_pcb_front_y + lcd_pcb_t; // 3.1
 lcd_chamfer = 0.0;                    // glass is flush now - no chamfer
 
@@ -46,13 +49,23 @@ lipo_bay_w = lipo_w + 2*lipo_tol;                               // 29.8
 bay_wall = 1.5;
 tape_t = 1.5;        // [A7] double-sided tape thickness under the cell (compresses a bit)
 cell_top = tape_t + lipo_h;   // 6.3 mm with default tape
-bay_r = 2.5;
+bay_r = 1.2;         // was 2.5: a square-cornered 29 x 36 cell needs r <= 1.3 with 0.4 mm clearance (the mock battery caught this)
 bay_center_y = lipo_bay_y + lipo_bay_l/2;
 bay_end_y = lipo_bay_y + lipo_bay_l + bay_wall;                 // 65.2
 lip_ov = 1.2;        // lip overhang past bay wall (0.8 mm over the cell edge)
 lip_z0 = cell_top - 0.1;       // hook lip underside at wall; rises 45 deg inward
 lip_flat_z = cell_top + 0.4;   // ramp-lip flat underside (~0.4 mm air over the cell)
 bay_h = lip_flat_z + 1.6;   // ramp: 0.8 tip + 0.8 rise      // wall top = ramp finishes at 45 deg (8.3 mm with default tape)
+hd_t = 2.0;           // hold-down plate thickness
+hd_boss_x = 12.0;     // screw x (+/-)
+hd_boss_y = 21.5;     // screw y (behind the bay rear wall, which starts at y = 25.4)
+hd_rail_x = 9.5;      // rail centre x (+/-); cell top is flat to |x| = 12.5
+hd_rail_w = 5.0;
+hd_rail_end = lipo_bay_y + lipo_tol + lipo_l - 3.3;   // rails stop 3.3 mm short of the cell's nose edge (wire exit)
+hd_lift = 1.0;        // plate sits this far above the bay wall tops -> room for 4 mm foam (v23)
+hd_z = bay_h + hd_lift;
+foam_gap = hd_z - cell_top;                           // air under the plate for the foam: 2.0 mm (foam compresses 4 -> 2)
+use_lips = false;    // printed test: rigid cell can't be pushed past the lips. Foam/tape instead.
 lip_len = 8.0;
 lip_dy = 8.0;        // lips at bay centre +/- this
 slot_w = 10.0;       // [A2] lead slot, centred on nose end of bay
@@ -169,6 +182,34 @@ module airfoil_2d(chord, thickness) {
 }
 
 // =========================================================
+// HOLD-DOWN (separate part) + its bosses
+// =========================================================
+module hold_down_bosses() {
+    for (sx = [-1, 1]) {
+        translate([sx * hd_boss_x, hd_boss_y, 0]) cylinder(d = 6.0, h = hd_z);
+        translate([sx > 0 ? hd_boss_x : -(inner_w/2 + 0.5), hd_boss_y - 3.0, 0])
+            cube([inner_w/2 + 0.5 - hd_boss_x, 6.0, hd_z]);
+    }
+}
+module hold_down_tap_holes() {
+    for (sx = [-1, 1]) translate([sx * hd_boss_x, hd_boss_y, hd_z - 4.5]) cylinder(d = m25_tap_d, h = 4.6);
+}
+module hold_down() {      // in place: underside at z = bay_h
+    hx = inner_w/2 - 0.4;
+    difference() {
+        union() {
+            translate([-hx, hd_boss_y - 3.5, hd_z]) cube([2*hx, (lipo_bay_y - bay_wall + 1.2) - (hd_boss_y - 3.5), hd_t]);   // rear cross bar, ends on bay rear wall
+            for (sx = [-1, 1])
+                translate([sx * hd_rail_x - hd_rail_w/2, lipo_bay_y - 0.5, hd_z]) cube([hd_rail_w, hd_rail_end - (lipo_bay_y - 0.5), hd_t]);
+        }
+        for (sx = [-1, 1]) translate([sx * hd_boss_x, hd_boss_y, hd_z - 0.1]) {
+            cylinder(d = m25_clear_d, h = hd_t + 0.2);
+            translate([0, 0, hd_t - cb_depth + 0.1]) cylinder(d = cb_d, h = cb_depth + 0.2);
+        }
+    }
+}
+
+// =========================================================
 // BATTERY BAY (4 rounded walls, 2 lips per long wall, closed wire slot at nose end)
 // =========================================================
 module rounded_battery_bay() {
@@ -237,7 +278,7 @@ module usb_tunnel_cut() {
 // =========================================================
 chine_r   = 6.0;     // outer belly radius
 taper_y   = 72.0;    // plan taper starts here (end of the roof cap)
-nose_cx   = 8.0;     // nose circle centres (x = +/- this)
+nose_cx   = 9.0;     // nose circle centres (x = +/- this)
 nose_r    = 6.0;
 nose_cy   = nose_face - nose_r;
 rear_r    = 3.0;     // rear vertical corner radius
@@ -394,7 +435,11 @@ module lcd_window_cut() {
     ww = lcd_glass_w + 2*glass_clear;
     z0 = lcd_glass_z0 - glass_clear;
     ch = lcd_chamfer;
-    translate([-ww/2, -wall - 1, z0])
+    // glass pocket from the inside, leaves a lcd_recess skin on the outside below lcd_sill_top
+    translate([-ww/2, -wall + lcd_recess, z0])
+        cube([ww, wall + 2, inner_h]);
+    // through window above the sill
+    translate([-ww/2, -wall - 1, lcd_sill_top])
         cube([ww, wall + 2, inner_h]);
     if (ch > 0)
         hull() {
@@ -430,10 +475,12 @@ module main_fuselage() {
             }
 
             rounded_battery_bay();
-            for (sx = [-1, 1], dy = [-lip_dy, lip_dy])
-                bay_lip(sx, bay_center_y + dy);
+            if (use_lips)
+                for (sx = [-1, 1], dy = [-lip_dy, lip_dy])
+                    bay_lip(sx, bay_center_y + dy);
 
             xiao_pocket();
+            hold_down_bosses();
             port_controls_add();
 
             // Corner M2.5 bosses for roof cap
@@ -452,6 +499,7 @@ module main_fuselage() {
         }
 
         // --- cutouts ---
+        hold_down_tap_holes();
         lcd_window_cut();
         usb_tunnel_cut();
         port_controls_cut();
@@ -529,6 +577,33 @@ module roof_cap(sc = spar_fit) {
             translate([sx * screw_x, 10, inner_h + wall - cb_depth])
                 cylinder(d = cb_d, h = cb_depth + 1);
     }
+}
+
+// =========================================================
+// MOCK PARTS (envelope stand-ins for fit tests; PCB bottom / battery bottom on the bed)
+// =========================================================
+mock_support = true;
+module mock_xiao() {
+    // coordinates: x centred on the board, y = 0 at the rear edge, y = xiao_l at the USB edge
+    // PCB 21.0 x 17.8 x 1.25 with the real corner radius (STEP: r = 1.91 on all four corners; v23 and older were square)
+    translate([0, xiao_l/2, 0]) linear_extrude(height = pcb_t) rounded_rect_2d(xiao_w, xiao_l, 1.91);
+    translate([-6.3, 3.0, pcb_t - 0.01]) cube([12.6, 12.0, xiao_h - pcb_t + 0.01]);    // shield/tallest parts up to 5.0 total
+    for (bx = [-xiao_w/2 + 3.048, -xiao_w/2 + 14.732])                                  // RESET / BOOT (datasheet)
+        translate([bx - 0.8, xiao_l - 1.651 - 1.3, pcb_t - 0.01]) cube([1.6, 2.6, 1.5]);
+    // USB-C shell 8.98 x 7.30 x 3.16, bottom 1.4 above the PCB bottom, mouth usb_protrude past the edge
+    sy = xiao_l + usb_protrude - 7.30;
+    translate([-4.49, sy, usb_conn_bottom]) cube([8.98, 7.30, usb_conn_h]);
+    translate([-4.49, sy, pcb_t - 0.01]) cube([8.98, xiao_l - sy, usb_conn_bottom - pcb_t + 0.02]);   // ties it to the PCB
+    // 45 deg print wedge under the USB mouth (the mouth hangs 1.5 mm past the PCB at 1.4 mm height). Snap/sand off if it rubs.
+    if (mock_support) translate([-4.49, 0, 0]) rotate([90, 0, 90]) linear_extrude(height = 8.98)
+        polygon([[xiao_l - 0.01, 0], [xiao_l - 0.01, usb_conn_bottom], [xiao_l + usb_conn_bottom, usb_conn_bottom]]);
+}
+mock_tape = true;    // true: adds a 1.5 mm base so the part is cell + tape
+// Real cell from your STEP: 36 x 29 x 4.75, the two long (36 mm) edges rounded r = 2 top and bottom (flat sides only 0.75 tall)
+module mock_battery() {
+    translate([0, 0, mock_tape ? tape_t : 0]) translate([0, 18, 0]) rotate([90, 0, 0]) linear_extrude(height = 36)
+        hull() for (sx = [-1, 1], z = [2, 2.75]) translate([sx * 12.5, z]) circle(r = 2);
+    if (mock_tape) translate([0, 0, 0]) linear_extrude(height = tape_t + 0.01) square([24, lipo_l - 2], center = true);
 }
 
 // =========================================================
@@ -647,9 +722,31 @@ if (mode == "preview") {
     translate([0, 0, -inner_h])
         intersection() { roof_cap(0); translate([-8, 40, inner_h - 1]) cube([16, 20, 20]); }
     for (i = [0:4])
-        translate([-8 + i * (spar_w + 2), -20, 0])
+        translate([-8 + i * (spar_w + 2), 64, 0])
             let(c = 0.10 + 0.05 * i)
                 translate([c, 0, c]) cube([spar_w - 2*c, 14, spar_h - 2*c]);
+} else if (mode == "export_hold_down") {
+    translate([0, 0, -hd_z]) hold_down();
+} else if (mode == "mock_xiao") {
+    mock_xiao();
+} else if (mode == "mock_battery") {
+    mock_battery();
+} else if (mode == "test_bay") {
+    translate([0, 0, wall]) intersection() { main_fuselage(); translate([-20, 15, -3]) cube([40, 52, 14]); }
+} else if (mode == "test_xiao_pocket") {
+    translate([0, 0, wall]) intersection() { main_fuselage(); translate([-20, 62, -3]) cube([40, 29, 17]); }
+} else if (mode == "test_controls") {
+    translate([0, 0, -8.4]) intersection() { main_fuselage(); translate([-18.5, 26, 8.4]) cube([11, 36, 23.6]); }
+} else if (mode == "test_lcd_rear") {
+    translate([0, 0, wall]) intersection() { main_fuselage(); translate([-20, -3, -3]) cube([40, 17, 47]); }
+} else if (mode == "test_cap_rear") {
+    translate([0, 0, -inner_h]) intersection() { roof_cap(); translate([-20, -7, inner_h - 1]) cube([40, 23, 20]); }
+} else if (mode == "test_cap_mid") {
+    translate([0, 0, -inner_h]) intersection() { roof_cap(); translate([-20, 36, inner_h - 1]) cube([40, 34, 20]); }
+} else if (mode == "test_seat") {
+    translate([0, 0, -30]) intersection() { main_fuselage(); translate([-20, 50, 30]) cube([40, 22, 20]); }
+} else if (mode == "test_nose") {
+    translate([0, 0, wall]) intersection() { main_fuselage(); translate([-20, 76, -3]) cube([40, 15, 36]); }
 } else if (mode == "export_screw_plugs") {
     for (i = [0:1])
         translate([i * 8, 0, -(inner_h + wall + head_h + 0.3)])

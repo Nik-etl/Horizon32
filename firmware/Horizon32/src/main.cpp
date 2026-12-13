@@ -13,9 +13,7 @@
 /*
   --- TODO ---
   interrupt from switch: 
-
-  - configure pull up to GPIO
-  - init interrupt rising edge to enter deep sleep and falling to wakeup
+  
   - investigate interrupt overlap and priority
 */
 
