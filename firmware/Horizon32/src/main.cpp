@@ -13,7 +13,7 @@
 /*
   --- TODO ---
   interrupt from switch: 
-  
+
   - investigate interrupt overlap and priority
 */
 
@@ -168,7 +168,16 @@ void commandTask(void* pvParameters) {
   bool isTrackingPress    = false;
 
   for (;;) {
-    if (xSemaphoreTake(buttonSemaphore, portMAX_DELAY) == pdTRUE) {
+    
+    if (xSemaphoreTake(sleepSemaphore, pdMS_TO_TICKS(20)) == pdTRUE) {
+        Serial.flush();
+        esp_sleep_enable_ext0_wakeup(SWITCH_PIN, LOW);
+        vTaskDelay(pdMS_TO_TICKS(20));
+        esp_deep_sleep_start();
+        while (true) delay(1000);
+    }
+    
+    if (xSemaphoreTake(buttonSemaphore, pdMS_TO_TICKS(20)) == pdTRUE) {
       vTaskDelay(pdMS_TO_TICKS(20)); // Debounce
       bool isPressed = (digitalRead(BUTTON_PIN) == LOW);
 
@@ -184,14 +193,6 @@ void commandTask(void* pvParameters) {
       }
 
       xQueueReset(buttonSemaphore);
-    }
-
-    if (xSemaphoreTake(sleepSemaphore, portMAX_DELAY) == pdTRUE) {
-        Serial.flush();
-        esp_sleep_enable_ext0_wakeup(SWITCH_PIN, LOW);
-        delay(20);
-        esp_deep_sleep_start();
-        while (true) delay(1000);
     }
   }
 }
