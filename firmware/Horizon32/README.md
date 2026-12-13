@@ -6,9 +6,9 @@
 - [x] Clean codebase (modular headers/sources)
 - [x] Graphics (sky/earth horizon, bank arc, heading ticks)
 - [x] Infinite ladder (clipped scrolling pitch ladder + recovery chevrons)
-- [ ] Sleep mode (replaced with physical power switch for 0 uA off draw)
+- [ ] Sleep mode
 - [ ] Stall warning (visual alert when pitch exceeds critical angle; optional multicore for stall alarm / sensor processing and other core for display)
-- [ ] 3D model
+- [x] 3D model
 
 # Task planning
 

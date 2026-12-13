@@ -84,7 +84,6 @@ void setup() {
   attachInterrupt(digitalPinToInterrupt(BUTTON_PIN), buttonISR, CHANGE);
   
   pinMode(SWITCH_PIN, INPUT_PULLUP);
-  esp_sleep_enable_ext0_wakeup(SWITCH_PIN, LOW); 
   attachInterrupt(digitalPinToInterrupt(SWITCH_PIN), sleepISR, HIGH);
 
   // 5. Launch FreeRTOS Tasks
@@ -188,8 +187,11 @@ void commandTask(void* pvParameters) {
 
       xQueueReset(buttonSemaphore);
     }
-    
+
     if (xSemaphoreTake(sleepSemaphore, portMAX_DELAY) == pdTRUE) {
+        Serial.flush();
+        esp_sleep_enable_ext0_wakeup(SWITCH_PIN, LOW);
+        delay(20);
         esp_deep_sleep_start();
         while (true) delay(1000);
     }
