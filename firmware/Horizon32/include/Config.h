@@ -4,11 +4,11 @@
 #include <cstdint>
 
 // --- Display Pins (ST7789 240x240 on SPI2) ---
-constexpr uint8_t LCD_CS_PIN   = 10;
-constexpr uint8_t LCD_MOSI_PIN = 11;
-constexpr uint8_t LCD_SCK_PIN  = 12;
-constexpr uint8_t LCD_DC_PIN   = 13;
-constexpr uint8_t LCD_BL_PIN   = 14;
+constexpr uint8_t LCD_CS_PIN   = 44;
+constexpr uint8_t LCD_MOSI_PIN = 9;
+constexpr uint8_t LCD_SCK_PIN  = 7;
+constexpr uint8_t LCD_DC_PIN   = 2;
+constexpr uint8_t LCD_BL_PIN   = 8;
 
 constexpr uint32_t LCD_SPI_FREQ_HZ = 26670000; // 26.67 MHz (clean signal on jumper wires)
 constexpr uint16_t LCD_WIDTH       = 240;
@@ -23,7 +23,7 @@ static_assert(LCD_HEIGHT % DMA_CHUNKS == 0, "LCD_HEIGHT must divide evenly by DM
 static_assert(DMA_CHUNK_BYTES <= 32768,     "DMA chunk exceeds ESP32-S3 32 KB hardware limit");
 
 // --- IMU & Input Pins ---
-constexpr uint8_t       SDA_PIN       = 8;
-constexpr uint8_t       SCL_PIN       = 9;
-constexpr uint8_t       BUTTON_PIN    = 42;
+constexpr uint8_t       SDA_PIN       = 5;
+constexpr uint8_t       SCL_PIN       = 4;
+constexpr uint8_t       BUTTON_PIN    = 1;
 constexpr unsigned long I2C_FREQUENCY = 400000; // 400 kHz Fast Mode
