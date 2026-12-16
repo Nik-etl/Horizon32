@@ -11,13 +11,14 @@
 #include "PfdRenderer.h"
 
 /*
-  --- TODO ---
-  interrupt from switch: 
+  --- NOTES ---
+  Power: the slide switch is wired in series with the battery (LiPo+ -> switch -> XIAO BAT+),
+  so on/off is handled in hardware and the firmware has no sleep/switch logic.
 
-  - investigate interrupt overlap and priority
-    - semaphore timeout needs to be evaluated to stop deadlock while waiting for interrupts: 
-        global state variable with single shared interrupt semaphore, separate task for handling sleep, 3rd option sem or conditional based blocking
-    - edge case if button pressed and held currently switch interrupt will not accomplish anything because code will be looping through button section 
+  --- FUTURE ---
+  - Battery monitoring: XIAO ESP32S3 cannot read battery voltage natively. Add a 2x200k divider
+    from BAT+ to an ADC pin and a low-priority monitor task for a low-battery indicator.
+  - Optional inactivity auto-sleep task (wake on button or MPU6050 motion interrupt).
 */
 
 // --- Hardware & Modules ---
@@ -30,7 +31,6 @@ QueueHandle_t     rawSensorQueue;
 QueueHandle_t     sensorMailbox;
 QueueHandle_t     commandQueue;
 SemaphoreHandle_t buttonSemaphore;
-SemaphoreHandle_t sleepSemaphore;
 
 // --- Task Prototypes ---
 void sensorTask(void* pvParameters);
@@ -45,12 +45,6 @@ void ARDUINO_ISR_ATTR buttonISR() {
   portYIELD_FROM_ISR(woken);
 }
 
-void ARDUINO_ISR_ATTR sleepISR() { 
-  BaseType_t woken = pdFALSE;
-  xSemaphoreGiveFromISR(sleepSemaphore, &woken);
-  portYIELD_FROM_ISR(woken);
-}
-
 void setup() {
   Serial.begin(115200);
   delay(300);
@@ -60,7 +54,6 @@ void setup() {
   sensorMailbox   = xQueueCreate(1, sizeof(AttitudeData));
   commandQueue    = xQueueCreate(5, sizeof(SystemCommand));
   buttonSemaphore = xSemaphoreCreateBinary();
-  sleepSemaphore = xSemaphoreCreateBinary();
 
   // 2. Init I2C & MPU-6050
   Wire.begin(SDA_PIN, SCL_PIN);
@@ -80,15 +73,12 @@ void setup() {
     while (true) delay(1000);
   }
 
-  // 4. Interrupts
+  // 4. Button interrupt
   pinMode(BUTTON_PIN, INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(BUTTON_PIN), buttonISR, CHANGE);
-  
-  pinMode(SWITCH_PIN, INPUT_PULLUP);
-  attachInterrupt(digitalPinToInterrupt(SWITCH_PIN), sleepISR, HIGH);
 
   // 5. Launch FreeRTOS Tasks
-  if (rawSensorQueue && sensorMailbox && commandQueue && buttonSemaphore && sleepSemaphore) {
+  if (rawSensorQueue && sensorMailbox && commandQueue && buttonSemaphore) {
     xTaskCreatePinnedToCore(sensorTask,    "Sensor",    3072, NULL, 3, NULL, 1);
     xTaskCreatePinnedToCore(calculateTask, "Calculate", 4096, NULL, 3, NULL, 1);
     xTaskCreatePinnedToCore(commandTask,   "Command",   2048, NULL, 2, NULL, 1);
@@ -171,20 +161,6 @@ void commandTask(void* pvParameters) {
   bool isTrackingPress    = false;
 
   for (;;) {
-
-    // 3rd option..?
-    // if (xSemaphoreTake(sleepSemaphore, portMAX_DELAY) == pdTRUE || xSemaphoreTake(buttonSemaphore, portMAX_DELAY) == pdTRUE){
-    //   ; 
-    // }
-
-    if (xSemaphoreTake(sleepSemaphore, portMAX_DELAY) == pdTRUE) {
-        Serial.flush();
-        esp_sleep_enable_ext0_wakeup(SWITCH_PIN, LOW);
-        vTaskDelay(pdMS_TO_TICKS(20));
-        esp_deep_sleep_start();
-        while (true) delay(1000);
-    }
-    
     if (xSemaphoreTake(buttonSemaphore, portMAX_DELAY) == pdTRUE) {
       vTaskDelay(pdMS_TO_TICKS(20)); // Debounce
       bool isPressed = (digitalRead(BUTTON_PIN) == LOW);
@@ -200,7 +176,8 @@ void commandTask(void* pvParameters) {
         }
       }
 
-      xQueueReset(buttonSemaphore);
+      // Discard any extra gives caused by contact bounce during the debounce delay
+      xSemaphoreTake(buttonSemaphore, 0);
     }
   }
 }
