@@ -94,13 +94,21 @@ void sensorTask(void* pvParameters) {
   for (;;) {
     mpu.getEvent(&a, &g, &temp);
 
+    float sax =  a.acceleration.y;
+    float say = -a.acceleration.x;
+    float saz =  a.acceleration.z;
+    float sgx =  g.gyro.y;
+    float sgy = -g.gyro.x;
+    float sgz =  g.gyro.z;
+
     // Align board mounting axes with aerospace NED frame
-    raw.ax = -a.acceleration.x;
-    raw.ay =  a.acceleration.y;
-    raw.az =  a.acceleration.z;
-    raw.gx =  g.gyro.x;
-    raw.gy = -g.gyro.y;
-    raw.gz =  -g.gyro.z;
+
+    raw.ax = -sax;
+    raw.ay =  say;
+    raw.az =  saz;
+    raw.gx =  sgx;
+    raw.gy = -sgy;
+    raw.gz =  -sgz;
 
     xQueueSend(rawSensorQueue, &raw, 0);
     vTaskDelayUntil(&xLastWakeTime, pdMS_TO_TICKS(10));
