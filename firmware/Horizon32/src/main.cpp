@@ -10,17 +10,6 @@
 #include "DisplayDriver.h"
 #include "PfdRenderer.h"
 
-/*
-  --- NOTES ---
-  Power: the slide switch is wired in series with the battery (LiPo+ -> switch -> XIAO BAT+),
-  so on/off is handled in hardware and the firmware has no sleep/switch logic.
-
-  --- FUTURE ---
-  - Battery monitoring: XIAO ESP32S3 cannot read battery voltage natively. Add a 2x200k divider
-    from BAT+ to an ADC pin and a low-priority monitor task for a low-battery indicator.
-  - Optional inactivity auto-sleep task (wake on button or MPU6050 motion interrupt).
-*/
-
 // --- Hardware & Modules ---
 Adafruit_MPU6050  mpu;
 DisplayDriver     display;
