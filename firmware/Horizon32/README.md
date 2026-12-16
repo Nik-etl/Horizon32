@@ -6,9 +6,35 @@
 - [x] Clean codebase (modular headers/sources)
 - [x] Graphics (sky/earth horizon, bank arc, heading ticks)
 - [x] Infinite ladder (clipped scrolling pitch ladder + recovery chevrons)
-- [ ] Sleep mode
+- [x] Sleep mode → replaced by hardware power switch on the battery line (see **Power**)
 - [ ] Stall warning (visual alert when pitch exceeds critical angle; optional multicore for stall alarm / sensor processing and other core for display)
 - [x] 3D model
+
+**Future (not planned for submission)**
+- [ ] Battery monitoring: 2× 200 kΩ divider from BAT+ to an ADC pin + low-priority monitor task for a low-battery indicator (the XIAO ESP32S3 cannot read battery voltage natively)
+- [ ] Inactivity auto-sleep task (wake on button or MPU-6050 motion interrupt)
+
+# Power
+
+**Hardware:** Seeed Studio XIAO ESP32S3 + 500 mAh LiPo (with protection circuit), charged by the XIAO's onboard charger (~100 mA, ~0.2C, ~5–6 h full charge).
+
+**Wiring:**
+```
+LiPo +  ──── [slide switch] ──── BAT+ pad (XIAO)
+LiPo −  ─────────────────────── BAT− pad (XIAO)
+XIAO 3V3 / GND ──► MPU-6050, ST7789 LCD
+```
+
+- Switch is in series with the battery, so OFF = true 0 µA power cut.
+- The battery only charges while the switch is **ON** with USB connected (switch OFF disconnects the battery from the charger too). With USB connected the board runs from USB while charging.
+- Check battery connector polarity with a multimeter before connecting: the XIAO has no reverse-polarity protection.
+- A flickering red charge LED with USB in and switch OFF is normal (charger sees no battery).
+- Estimated runtime: ~4–6 h at ~80–120 mA (to be measured).
+
+**Why a hardware switch instead of software deep sleep:**
+- Deep sleep on a dev board still draws mA (LDO quiescent current, power LED, peripherals), draining the battery while "off".
+- A physical cut works regardless of firmware state, so a hung task can't prevent power-off.
+- Removes the switch ISR / sleep semaphore and the blocking problem in Command Task (it previously blocked on two semaphores in sequence, deadlocking button handling).
 
 # Task planning
 
