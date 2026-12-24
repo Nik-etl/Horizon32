@@ -35,13 +35,13 @@ The system utilizes the following FreeRTOS tasks:
    * **Responsibility:** Draws display
    * **Priority:** 1 
    * **Priority Justification:** UI updates rely on data from other tasks, this should be preempted by more important tasks. Incorporated chunk writing to display to allow for writing in between preemption.
-   * **Deadline:** Task should be responsive to user input, but no strict deadline
+   * **Deadline:** greater than 20Hz, Should update at a smooth frame rate. *Note:* Due to time constraints, the final build runs the display SPI at 16 MHz because of jumper-wire signal integrity, giving ~17 FPS. This falls short of the 20 Hz target; better wiring (26.67–40 MHz SPI) would meet it.
 
 3. **ButtonTask**
    * **Responsibility:** Interacts with user input
    * **Priority:** 2 
    * **Priority Justification:** Sensor task should not be preempted because it could alter physics calculations. Display task should not preempt the button because it could cause the button to wait f[...]
-   * **Deadline:** greater than 20Hz, Should update at a smooth frame rate
+   * **Deadline:** Task should be responsive to user input, but no strict deadline
 
 ### Communication & Synchronization
 * **Queues:** 
