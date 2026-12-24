@@ -10,7 +10,7 @@ constexpr uint8_t LCD_SCK_PIN  = 7;
 constexpr uint8_t LCD_DC_PIN   = 2;
 constexpr uint8_t LCD_BL_PIN   = 9;
 
-constexpr uint32_t LCD_SPI_FREQ_HZ = 26670000; // 26.67 MHz (clean signal on jumper wires)
+constexpr uint32_t LCD_SPI_FREQ_HZ = 16000000; // 16MHz MHz (clean signal on jumper wires)
 constexpr uint16_t LCD_WIDTH       = 240;
 constexpr uint16_t LCD_HEIGHT      = 240;
 constexpr size_t   FRAME_BYTES     = LCD_WIDTH * LCD_HEIGHT * sizeof(uint16_t); // 115,200 B
