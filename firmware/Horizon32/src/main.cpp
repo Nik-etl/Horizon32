@@ -93,22 +93,23 @@ void sensorTask(void* pvParameters) {
 
   for (;;) {
     mpu.getEvent(&a, &g, &temp);
-
+ 
+    // map IMU orientation to real orientation
     float sax =  a.acceleration.y;
     float say = -a.acceleration.x;
-    float saz =  a.acceleration.z;
-    float sgx =  g.gyro.y;
-    float sgy = -g.gyro.x;
+    float saz = -a.acceleration.z;
+    float sgx = -g.gyro.y;
+    float sgy =  g.gyro.x;
     float sgz =  g.gyro.z;
 
     // Align board mounting axes with aerospace NED frame
 
-    raw.ax = -sax;
+    raw.ax =  sax;
     raw.ay =  say;
     raw.az =  saz;
     raw.gx =  sgx;
-    raw.gy = -sgy;
-    raw.gz =  -sgz;
+    raw.gy =  sgy;
+    raw.gz =  sgz;
 
     xQueueSend(rawSensorQueue, &raw, 0);
     vTaskDelayUntil(&xLastWakeTime, pdMS_TO_TICKS(10));

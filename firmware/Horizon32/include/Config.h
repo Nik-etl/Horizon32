@@ -5,10 +5,10 @@
 
 // --- Display Pins (ST7789 240x240 on SPI2) ---
 constexpr uint8_t LCD_CS_PIN   = 44;
-constexpr uint8_t LCD_MOSI_PIN = 9;
+constexpr uint8_t LCD_MOSI_PIN = 8;
 constexpr uint8_t LCD_SCK_PIN  = 7;
 constexpr uint8_t LCD_DC_PIN   = 2;
-constexpr uint8_t LCD_BL_PIN   = 8;
+constexpr uint8_t LCD_BL_PIN   = 9;
 
 constexpr uint32_t LCD_SPI_FREQ_HZ = 26670000; // 26.67 MHz (clean signal on jumper wires)
 constexpr uint16_t LCD_WIDTH       = 240;
