@@ -55,7 +55,7 @@ XIAO 3V3 / GND ──► MPU-6050, ST7789 LCD
 
 **Display Task** lower than sensor (Priority 1)
 - Reads latest attitude from `sensorMailbox`, draws PFD to internal SRAM (`1.48 ms`), and pushes via 4-strip SPI DMA (~`58 ms` at 16 MHz, `0%` CPU wait)
-- Deadline < 100 ms (10 Hz); runs at ~**17 FPS** (~60 ms total cycle, estimated) at 16 MHz SPI. The DMA transfer is longer than the 33 ms period, so the SPI clock sets the frame rate, not `vTaskDelayUntil`
+- Deadline ≤ 50 ms (20 Hz target); runs at ~**17 FPS** (~60 ms total cycle, estimated) at 16 MHz SPI, so the final build misses the 20 Hz target. The DMA transfer is longer than the 33 ms period, so the SPI clock sets the frame rate, not `vTaskDelayUntil`
 - *Note:* The original plan was 26.67 MHz (27.6 FPS), moving to 40 MHz once the wiring was improved. Because of time constraints the wiring was not fixed, and SPI was settled at 16 MHz to reduce flicker from poor signal integrity on the hand-soldered connections
 - Will evaluate stall threshold for visual stall warning
 
