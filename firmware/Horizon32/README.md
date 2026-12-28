@@ -29,7 +29,7 @@ XIAO 3V3 / GND ──► MPU-6050, ST7789 LCD
 - The battery only charges while the switch is **ON** with USB connected (switch OFF disconnects the battery from the charger too). With USB connected the board runs from USB while charging.
 - Check battery connector polarity with a multimeter before connecting: the XIAO has no reverse-polarity protection.
 - A flickering red charge LED with USB in and switch OFF is normal (charger sees no battery).
-- Estimated runtime: ~4–6 h at ~80–120 mA (to be measured).
+- Estimated runtime: ~5–7 h at ~58–84 mA (datasheet estimate, to be measured). Datasheet figures and calculation: [docs/power_budget.md](../../docs/power_budget.md).
 
 **Why a hardware switch instead of software deep sleep:**
 - Deep sleep on a dev board still draws mA (LDO quiescent current, power LED, peripherals), draining the battery while "off".
