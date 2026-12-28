@@ -74,7 +74,7 @@ The system utilizes the following FreeRTOS tasks (all pinned to core 1):
    * **Responsibility:** Reads the latest attitude from `sensorMailbox`, draws the PFD to an internal SRAM frame buffer (~1.48 ms) and pushes it to the LCD in 4 SPI DMA strips.
    * **Priority:** 1
    * **Priority Justification:** UI updates rely on data from other tasks, this should be preempted by more important tasks. The DMA transfer runs without the CPU, so higher priority tasks can run during it.
-   * **Deadline:** greater than 20Hz, Should update at a smooth frame rate (33 ms period). *Note:* Due to time constraints, the final build runs the display SPI at 16 MHz because of jumper-wire signal integrity, giving ~17 FPS. This falls short of the 20 Hz target; better wiring (26.67–40 MHz SPI) would meet it.
+   * **Deadline:** greater than 20Hz, Should update at a smooth frame rate (33 ms period). *Note:* Due to time constraints, the final build runs the display SPI at 16 MHz because of poor signal integrity on the hand-soldered wiring, giving ~17 FPS. This falls short of the 20 Hz target; better connections or a PCB (26.67–40 MHz SPI) would meet it.
 
 ### Communication & Synchronization
 * **Queues:**
