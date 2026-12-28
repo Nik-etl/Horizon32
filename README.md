@@ -47,8 +47,6 @@ Estimated draw is ~58–84 mA, giving ~5–7 h per charge (datasheet estimate, n
 ### Task Diagram
 ![Task Diagram](docs/final_task_diagram.drawio.png)
 
-Editable source: [docs/task_diagram.drawio](docs/task_diagram.drawio)
-
 ### Tasks and Priorities
 The system utilizes the following FreeRTOS tasks (all pinned to core 1):
 
