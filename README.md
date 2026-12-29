@@ -88,7 +88,7 @@ The system utilizes the following FreeRTOS tasks (all pinned to core 1):
 
 ## 4. Source Code and Compilation
 ### Repository Structure
-* `/docs` - Task diagram (PNG + editable draw.io), exploded view, wiring diagram and power budget.
+* `/docs` - Task diagram, exploded view, wiring diagram, power budget, and videos/pictures of the build.
 * `/hardware` - 3D enclosure: OpenSCAD model (`models/stage4_cessna172_v4.scad`), printable STLs (`models/v14`) and component models (`3d_components`).
 * `/firmware/Horizon32` - The PlatformIO firmware project for the ESP32-S3.
   * `/src/main.cpp` - FreeRTOS queues, semaphores and tasks, plus serial benchmark telemetry.
