@@ -45,7 +45,7 @@ Estimated draw is ~58–84 mA, giving ~5–7 h per charge (datasheet estimate, n
 ## 3. FreeRTOS Architecture
 
 ### Task Diagram
-![Task Diagram](docs/final_task_diagram.drawio.png)
+![Task Diagram](docs/final_task_diagram.png)
 
 ### Tasks and Priorities
 The system utilizes the following FreeRTOS tasks (all pinned to core 1):
